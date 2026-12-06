@@ -31,7 +31,7 @@ media/ ─► reelcut transcribe / silences ─► reels/<slug>/words.json ─�
 | Authoring | AI writes `reels/<slug>/spec.json`; the user gives feedback or makes small tweaks (text, timing numbers) in the window |
 | Renderer | The part-1 engine: spec → `core.model.Project` → `export.export` / `render_frame` |
 | Window | Like CarouselStudio: stdlib `ThreadingHTTPServer` on 127.0.0.1 + single-page UI, opened with `omarchy-webapp-install`, theme from the current Omarchy theme |
-| Pages | Reels, Schedule, Results, Media (defaults chosen for the user) |
+| Pages | Reels, Schedule, Results, Media (defaults chosen for the user), Workflows (user asked: all the Roblox prompts) |
 | Posting | Postiz (public API), like CarouselStudio, for TikTok, Instagram, YouTube and Facebook; plus "copy caption + open file" for manual posting |
 | Repo | `~/reelcut-py`, package `reelcut`, command `reelcut`; workspace (reels, media, context) at `~/ReelStudio` by default, overridable with `REELCUT_HOME` |
 | Port | 8766 (CarouselStudio uses 8765) |
@@ -93,6 +93,16 @@ block render; warnings show in the window.
 - **Results**: per-reel and per-platform views, a verdict per post, top hooks.
 - **Media**: files in `media/` with duration and thumbnail; Transcribe and Find silences buttons
   run in the background and save results next to the reel or media file.
+
+- **Workflows**: one card per Roblox prompt workflow: Viral Roblox story, Town story ("In this
+  town"), and BlockFrame. Each card has the form fields the old app's card had (ported from
+  `~/reelcut/src/ViralRobloxWorkflow.js`, `TownWorkflow.js`, `BlockFrameWorkflow.js`, read-only),
+  fills the prompt template live, and offers Copy prompt / Run in Claude / Run in Codex (opens the
+  agent in a terminal in the workspace, like the Revise buttons). Definitions live in
+  `reelcut/workflows/*.toml` + template files so new workflows are added without code changes.
+  **BlockFrame's prompt text is private course material**: it is never copied into the repo; the
+  card reads it at run time from `~/.claude/skills/blockframe-video/prompts/` (path is a setting) and
+  shows "prompts not found" if missing. Tests use a fake prompts folder.
 
 Long work (render, transcribe) runs in background threads with a job id, progress polled by the
 page, a log file, and a timeout. The page never blocks.
