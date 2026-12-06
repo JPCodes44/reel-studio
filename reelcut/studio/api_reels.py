@@ -11,6 +11,7 @@ from . import agents, routes
 from .lint import Issue, has_errors, lint, safe_zone
 from .render import render_reel
 from .routes import App
+from .schedule import load_schedule
 from .spec import ReelSpec, caption_text, load_spec, revisions, save_spec
 from .workspace import check_slug, reel_dir, slugs
 
@@ -29,6 +30,14 @@ def file_url(root: Path, path: Path) -> str | None:
 
 
 def reel_status(root: Path, slug: str, issues: list[Issue], fresh: bool) -> str:
+    try:
+        planned = [e for e in load_schedule(root) if e.slug == slug]
+    except ValueError:  # a broken schedule.json shows on the Schedule page, not here
+        planned = []
+    if any(e.status == "posted" for e in planned):
+        return "posted"
+    if any(e.status in ("planned", "queued") for e in planned):
+        return "scheduled"
     if has_errors(issues):
         return "draft"
     return "rendered" if fresh else "linted"

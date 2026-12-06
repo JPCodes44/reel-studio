@@ -3,15 +3,17 @@
 from __future__ import annotations
 
 import argparse
+import datetime as dt
 import json
 import sys
 from collections.abc import Callable
 
-from . import workspace
+from . import schedule, workspace
 from .lint import has_errors, lint
 from .render import frame_reel, render_reel
+from .performance import append, make_entry
 from .settings import load_settings
-from .spec import load_spec, new_reel
+from .spec import PLATFORMS, load_spec, new_reel
 from .words import find_silences, media_rel_of, transcribe_media, transcribe_reel
 
 
@@ -36,6 +38,34 @@ def add_parsers(sub) -> None:
 
     p = sub.add_parser("app", help="run the Reel Studio window server (127.0.0.1)")
     p.add_argument("--port", type=int, default=8766)
+
+    p = sub.add_parser("log", help="record a posted reel's numbers in performance/log.jsonl")
+    p.add_argument("slug")
+    p.add_argument("views", type=int)
+    p.add_argument("--platform", choices=PLATFORMS, help="default: the reel's platform")
+    p.add_argument("--likes", type=int, default=0)
+    p.add_argument("--comments", type=int, default=0)
+    p.add_argument("--shares", type=int, default=0)
+    p.add_argument("--date", help="YYYY-MM-DD the numbers were read (default: today)")
+
+    p = sub.add_parser("schedule", help="plan posts in schedule.json")
+    ssub = p.add_subparsers(dest="schedule_command", required=True, parser_class=type(p))
+    q = ssub.add_parser("add", help="plan a reel for a time")
+    q.add_argument("slug")
+    q.add_argument("when", nargs="?", help="YYYY-MM-DDTHH:MM, local time (default: the next free posting time)")
+    q.add_argument("--platform", action="append", choices=PLATFORMS, dest="platforms",
+                   help="repeat for several (default: the reel's platform)")
+    q.add_argument("--manual", action="store_true", help="you post it yourself, not through Postiz")
+    q.add_argument("--note", default="")
+    ssub.add_parser("list", help="show planned posts")
+    q = ssub.add_parser("remove", help="remove a planned post (cancels it in Postiz when queued there)")
+    q.add_argument("id")
+
+    p = sub.add_parser("post", help="send a rendered reel through Postiz now, or for later with --when")
+    p.add_argument("slug")
+    p.add_argument("--platform", action="append", choices=PLATFORMS, dest="platforms",
+                   help="repeat for several (default: the reel's platform)")
+    p.add_argument("--when", help="YYYY-MM-DDTHH:MM, local time (default: post now)")
 
 
 def new_slug(args: argparse.Namespace) -> int:
@@ -109,5 +139,55 @@ def cmd_app(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_log(args: argparse.Namespace) -> int:
+    root = workspace.ensure()
+    entry = make_entry(root, args.slug, args.views, platform=args.platform, likes=args.likes,
+                       comments=args.comments, shares=args.shares, date=args.date)
+    append(root, entry)
+    print(f"Logged {entry.views} views for {entry.slug} on {entry.platform}")
+    return 0
+
+
+def _entry_line(e: schedule.ScheduleEntry) -> str:
+    manual = "  (manual)" if e.channel == "manual" else ""
+    return f"{e.id}  {e.when}  {e.status:<8}  {e.slug}  {', '.join(e.platforms)}{manual}"
+
+
+def cmd_schedule(args: argparse.Namespace) -> int:
+    root = workspace.ensure()
+    if args.schedule_command == "add":
+        entry = schedule.add(root, args.slug, args.platforms or [], args.when,
+                             channel="manual" if args.manual else "postiz", note=args.note)
+        print(_entry_line(entry))
+        return 0
+    entries = schedule.load_schedule(root)
+    if args.schedule_command == "list":
+        for e in entries:
+            print(_entry_line(e))
+        if not entries:
+            print("Nothing planned.")
+        return 0
+    entry = schedule.find(entries, args.id)
+    if entry.postiz and entry.status == "queued":
+        schedule.cancel_in_postiz(root, entry)
+    schedule.save_schedule(root, [e for e in entries if e.id != entry.id])
+    print(f"Removed {entry.id}")
+    return 0
+
+
+def cmd_post(args: argparse.Namespace) -> int:
+    root = workspace.ensure()
+    when = args.when or schedule.minutes(dt.datetime.now())
+    entry = schedule.add(root, args.slug, args.platforms or [], when)
+    sent = schedule.send_to_postiz(root, entry, now=args.when is None)
+    schedule.save_schedule(root, schedule.replace(schedule.load_schedule(root), sent))
+    if sent.status == "failed":
+        print(f"reelcut: {sent.error}", file=sys.stderr)
+        return 1
+    verb = "Posted" if sent.status == "posted" else f"Queued for {sent.when}:"
+    print(f"{verb} {sent.slug} on {', '.join(sent.platforms)} ({sent.id})")
+    return 0
+
 COMMANDS: dict[str, Callable[[argparse.Namespace], int]] = {"lint": cmd_lint, "render": cmd_render, "transcribe": cmd_transcribe,
-                                                        "silences": cmd_silences, "app": cmd_app}
+                                                        "silences": cmd_silences, "app": cmd_app,
+                                                        "log": cmd_log, "schedule": cmd_schedule, "post": cmd_post}
