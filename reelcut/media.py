@@ -30,6 +30,23 @@ class MediaInfo:
     audio_codec: str
     sample_rate: int
     channels: int
+    rotation: int = 0
+
+
+def _rotation(stream: dict) -> int:
+    """Degrees a phone asks the picture to be turned: the display matrix, else the older rotate tag."""
+    rotation = 0
+    try:
+        rotation = int(float(stream.get("tags", {}).get("rotate", 0) or 0))
+    except (TypeError, ValueError):
+        pass
+    for side in stream.get("side_data_list", []) or []:
+        if isinstance(side, dict) and "rotation" in side:
+            try:
+                rotation = int(float(side["rotation"]))
+            except (TypeError, ValueError):
+                pass
+    return rotation
 
 
 def _frames(stream: dict) -> int:
@@ -61,12 +78,17 @@ def probe(path) -> MediaInfo:
     v = videos[0] if videos else {}
     a = audios[0] if audios else {}
     fmt = data.get("format", {})
+    width, height = int(v.get("width") or 0), int(v.get("height") or 0)
+    # ffmpeg turns the picture upright on decode, so the size is the displayed one.
+    rotation = _rotation(v) if v else 0
+    if abs(rotation) % 180 == 90:
+        width, height = height, width
     still = bool(v) and (v.get("codec_name") in IMAGE_CODECS and _frames(v) <= 1
                          or "image2" in fmt.get("format_name", "") or fmt.get("format_name", "").endswith("_pipe"))
-    return MediaInfo(path=path, duration=float(fmt.get("duration") or 0.0), width=int(v.get("width") or 0),
-                     height=int(v.get("height") or 0), has_video=bool(v), has_audio=bool(a), still=still,
+    return MediaInfo(path=path, duration=float(fmt.get("duration") or 0.0), width=width,
+                     height=height, has_video=bool(v), has_audio=bool(a), still=still,
                      video_codec=v.get("codec_name", ""), audio_codec=a.get("codec_name", ""),
-                     sample_rate=int(a.get("sample_rate") or 0), channels=int(a.get("channels") or 0))
+                     sample_rate=int(a.get("sample_rate") or 0), channels=int(a.get("channels") or 0), rotation=rotation)
 
 
 def clip_from_file(path) -> Clip:

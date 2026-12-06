@@ -1,6 +1,7 @@
 import io
 import subprocess
 
+import numpy as np
 import pytest
 from PIL import Image
 
@@ -197,3 +198,18 @@ def test_non_utf8_stderr_does_not_hang(monkeypatch, tmp_path):
                     "i=0\nwhile [ $i -lt 3000 ]; do printf '\\377\\376 bad bytes\\n' >&2; i=$((i+1)); done\nexit 1\n")
     with pytest.raises(ExportError, match="bad bytes"):
         export(p, tmp_path / "x.mp4", encoders=("libx264",), timeout=20)
+
+
+@pytest.mark.slow
+def test_rotated_phone_video_is_not_stretched(media):
+    # The rotated file must frame exactly like the same picture already turned upright by plain ffmpeg.
+    def frame(name):
+        p = Project()
+        clip = clip_from_file(media[name])
+        clip.out = 2.0
+        p.clips.append(clip)
+        return np.asarray(Image.open(io.BytesIO(render_frame(p, 1.0, 540))).convert("RGB"), dtype=np.int16)
+
+    rotated, upright = frame("rotated"), frame("upright")
+    assert rotated.shape == upright.shape
+    assert np.abs(rotated - upright).mean() < 2  # measured 0.35 fixed, 7.7 stretched

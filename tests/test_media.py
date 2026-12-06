@@ -24,3 +24,11 @@ def test_clip_from_file(media):
 def test_missing_file(tmp_path):
     with pytest.raises(MediaError):
         probe(str(tmp_path / "nope.mp4"))
+
+
+def test_rotated_phone_video_reports_its_upright_size(media):
+    r = probe(media["rotated"])
+    assert abs(r.rotation) == 90 and (r.width, r.height) == (720, 1280)
+    assert probe(media["landscape"]).rotation == 0
+    c = clip_from_file(media["rotated"])
+    assert (c.width, c.height) == (720, 1280)

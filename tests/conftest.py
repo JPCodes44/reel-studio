@@ -22,6 +22,8 @@ def media(tmp_path_factory) -> dict[str, str]:
         "photo": d / "photo.png",
         "song": d / "song.m4a",
         "mask": d / "mask.mp4",
+        "rotated": d / "rotated.mp4",
+        "upright": d / "upright.mp4",
     }
     _ffmpeg("-f", "lavfi", "-i", "testsrc2=size=1280x720:rate=30:duration=4",
             "-f", "lavfi", "-i", "sine=frequency=440:duration=4",
@@ -37,4 +39,9 @@ def media(tmp_path_factory) -> dict[str, str]:
     _ffmpeg("-f", "lavfi", "-i", "color=black:size=1280x720:rate=30:duration=4",
             "-vf", "geq=lum='if(lt(hypot(X-640,Y-360),250),255,0)':cb=128:cr=128",
             "-c:v", "libx264", "-pix_fmt", "yuv420p", str(files["mask"]))
+    # A phone-style file: stored 1280x720, with a display matrix saying "turn 90 degrees".
+    _ffmpeg("-display_rotation", "90", "-i", str(files["landscape"]), "-c", "copy", str(files["rotated"]))
+    # The same picture already turned upright by plain ffmpeg: the reference for the rotated one.
+    _ffmpeg("-i", str(files["rotated"]), "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "copy",
+            str(files["upright"]))
     return {k: str(v) for k, v in files.items()}
