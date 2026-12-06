@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import copy
+from collections import deque
 import io
 import os
 import subprocess
 import tempfile
+import queue
 import threading
 import time as clock
 from dataclasses import dataclass, field
@@ -21,6 +23,9 @@ from .core.model import Project
 from .core.render import graph
 from .core.render.prepare import prepare
 from .media import MediaError, probe
+
+
+FFMPEG = "ffmpeg"
 
 
 class ExportError(RuntimeError):
@@ -68,31 +73,59 @@ def _usable_masks(project: Project, masks: dict[str, str]) -> tuple[Project, dic
 
 def run_ffmpeg(args: list[str], cwd, expected: float = 0.0, progress: Callable[[float], None] | None = None,
                timeout: float | None = None) -> tuple[bool, str]:
-    """Runs ffmpeg, reporting progress from -progress pipe:1. Returns (ok, stderr)."""
-    proc = subprocess.Popen(["ffmpeg", *args], cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                            text=True, bufsize=1)
-    errors: list[str] = []
-    reader = threading.Thread(target=lambda: errors.extend(proc.stderr), daemon=True)
-    reader.start()
-    deadline = clock.monotonic() + (timeout or max(120.0, expected * 30.0))
-    for line in proc.stdout:
-        if progress and expected > 0 and line.startswith("out_time_us="):
-            try:
-                progress(min(max(int(line.split("=", 1)[1]) / 1e6 / expected, 0.0), 1.0))
-            except ValueError:
-                pass
-        if clock.monotonic() > deadline:
-            proc.kill()
-            break
+    """Runs ffmpeg, reporting progress from -progress pipe:1. Returns (ok, stderr tail).
+
+    The callback runs on the calling thread. Whatever happens, no ffmpeg is left running."""
+    limit = max(120.0, expected * 30.0) if timeout is None else timeout
+    deadline = clock.monotonic() + limit
+    proc = subprocess.Popen([FFMPEG, *args], cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                            encoding="utf-8", errors="replace", bufsize=1)
+    ticks: queue.Queue[float] = queue.Queue()
+    tail: deque[str] = deque(maxlen=60)
+
+    def read_progress():
+        for line in proc.stdout:
+            if line.startswith("out_time_us=") and expected > 0:
+                try:
+                    ticks.put(min(max(int(line.split("=", 1)[1]) / 1e6 / expected, 0.0), 1.0))
+                except ValueError:
+                    pass
+
+    def read_errors():
+        for line in proc.stderr:
+            tail.append(line)
+
+    threads = [threading.Thread(target=f, daemon=True) for f in (read_progress, read_errors)]
+    for th in threads:
+        th.start()
+    killed = False
     try:
-        proc.wait(timeout=max(1.0, deadline - clock.monotonic()))
-    except subprocess.TimeoutExpired:
-        proc.kill()
+        while True:
+            try:
+                value = ticks.get(timeout=0.1)
+                if progress:
+                    progress(value)
+                continue
+            except queue.Empty:
+                pass
+            if proc.poll() is not None:
+                break
+            if clock.monotonic() > deadline:
+                killed = True
+                break
+    finally:
+        if proc.poll() is None:
+            proc.kill()
         proc.wait()
-    reader.join(timeout=5)
-    timed_out = clock.monotonic() > deadline
-    text = "".join(errors) + ("\nffmpeg took too long and was stopped." if timed_out else "")
-    return proc.returncode == 0 and not timed_out, text
+        for th in threads:
+            th.join(timeout=5)
+        for stream in (proc.stdout, proc.stderr):
+            try:
+                stream.close()
+            except OSError:
+                pass
+    text = "".join(tail) + ("\nffmpeg took too long and was stopped." if killed else "")
+    return proc.returncode == 0 and not killed, text
 
 
 def export(project: Project, output, *, accent: str = C.DEFAULT_ACCENT, masks: dict[str, str] | None = None,
@@ -102,19 +135,41 @@ def export(project: Project, output, *, accent: str = C.DEFAULT_ACCENT, masks: d
     render, usable, warnings = _usable_masks(project, masks or {})
     total = timeline.duration(render)
     output = os.path.abspath(output)
-    Path(output).parent.mkdir(parents=True, exist_ok=True)
-    errors = ""
-    with tempfile.TemporaryDirectory(prefix="reelcut-export-") as work:
-        assets = prepare(render, work, accent, usable, output)
-        # Not every NVIDIA setup can encode (drivers, sessions in use); the CPU always can.
-        for encoder in encoders:
-            assets.encoder = encoder
-            ok, errors = run_ffmpeg(graph.export_args(render, assets), work, total, progress, timeout)
-            if ok:
-                _verify(output, total)
-                return ExportResult(output, encoder, total, warnings)
-    Path(output).unlink(missing_ok=True)
-    raise ExportError("Export failed:\n" + _tail(errors))
+    part = output + ".part.mp4"  # same folder, so the final os.replace is atomic
+    deadline = clock.monotonic() + (max(120.0, total * 30.0) if timeout is None else timeout)
+    failures: list[str] = []
+    try:
+        Path(output).parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(prefix="reelcut-export-") as work:
+            assets = prepare(render, work, accent, usable, part)
+            # Not every NVIDIA setup can encode (drivers, sessions in use); the CPU always can.
+            for encoder in encoders:
+                remaining = deadline - clock.monotonic()
+                if remaining <= 0:
+                    failures.append(f"{encoder}: no time left")
+                    break
+                assets.encoder = encoder
+                ok, errors = run_ffmpeg(graph.export_args(render, assets), work, total, progress, remaining)
+                if ok:
+                    try:
+                        _verify(part, total)
+                    except ExportError as e:
+                        failures.append(f"{encoder}: {e}")
+                    else:
+                        os.replace(part, output)
+                        if progress:
+                            progress(1.0)
+                        if failures:
+                            warnings = warnings + [f"{encoders[0]} failed, used {encoder} instead"]
+                        return ExportResult(output, encoder, total, warnings)
+                else:
+                    failures.append(f"{encoder}: {_tail(errors)}")
+                Path(part).unlink(missing_ok=True)
+    except OSError as e:
+        raise ExportError(f"Export failed: {e}") from None
+    finally:
+        Path(part).unlink(missing_ok=True)
+    raise ExportError("Export failed:\n" + "\n".join(failures))
 
 
 def _verify(output: str, total: float) -> None:
@@ -123,7 +178,7 @@ def _verify(output: str, total: float) -> None:
     except MediaError as e:
         raise ExportError(f"Export produced no readable file: {e}") from None
     if (info.width, info.height) != (C.WIDTH, C.HEIGHT) or not info.has_audio:
-        raise ExportError(f"Export produced a {info.width}×{info.height} file (audio: {info.has_audio}).")
+        raise ExportError(f"Export produced a {info.width}x{info.height} file (audio: {info.has_audio}).")
     if abs(info.duration - total) > 0.15:
         raise ExportError(f"Export produced {info.duration:.2f} s, expected {total:.2f} s.")
 

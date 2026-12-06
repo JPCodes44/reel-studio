@@ -126,3 +126,74 @@ def test_missing_media_is_named(tmp_path):
 def test_empty_project(tmp_path):
     with pytest.raises(ExportError, match="no clips"):
         export(Project(), tmp_path / "x.mp4")
+
+
+# --- reliability, against a fake ffmpeg (fast) ---
+
+def fake_ffmpeg(monkeypatch, tmp_path, body: str) -> Project:
+    script = tmp_path / "fakeffmpeg"
+    script.write_text("#!/bin/sh\n" + body)
+    script.chmod(0o755)
+    monkeypatch.setattr("reelcut.export.FFMPEG", str(script))
+    src = tmp_path / "src.mp4"
+    src.write_bytes(b"x")
+    p = Project()
+    p.clips.append(Clip(str(src), out=2.0, source_duration=5.0, width=1080, height=1920))
+    return p
+
+
+def pid_gone(pidfile) -> bool:
+    import os
+    try:
+        os.kill(int(pidfile.read_text()), 0)
+    except ProcessLookupError:
+        return True
+    return False
+
+
+def test_hanging_ffmpeg_is_killed(monkeypatch, tmp_path):
+    import time
+    pidfile = tmp_path / "pid"
+    p = fake_ffmpeg(monkeypatch, tmp_path, f"echo $$ > {pidfile}\nexec sleep 30\n")
+    t0 = time.monotonic()
+    with pytest.raises(ExportError, match="too long"):
+        export(p, tmp_path / "x.mp4", encoders=("libx264",), timeout=0.5)
+    assert time.monotonic() - t0 < 5
+    assert pid_gone(pidfile)
+
+
+def test_raising_callback_leaves_no_process(monkeypatch, tmp_path):
+    pidfile = tmp_path / "pid"
+    p = fake_ffmpeg(monkeypatch, tmp_path, f"echo $$ > {pidfile}\necho out_time_us=500000\nexec sleep 30\n")
+
+    def boom(_):
+        raise KeyError("boom")
+
+    with pytest.raises(KeyError):
+        export(p, tmp_path / "x.mp4", progress=boom, timeout=20)
+    assert pid_gone(pidfile)
+
+
+def test_failed_export_keeps_existing_output(monkeypatch, tmp_path):
+    p = fake_ffmpeg(monkeypatch, tmp_path, "echo nope >&2\nexit 1\n")
+    target = tmp_path / "x.mp4"
+    target.write_bytes(b"previous good export")
+    with pytest.raises(ExportError, match="nvenc.*nope|nope"):
+        export(p, target, encoders=("h264_nvenc", "libx264"))
+    assert target.read_bytes() == b"previous good export"
+    assert not list(tmp_path.glob("*.part*"))
+
+
+def test_garbage_that_fails_verify_is_not_left_behind(monkeypatch, tmp_path):
+    # ffmpeg "succeeds" but writes junk: the last argument is the output file.
+    p = fake_ffmpeg(monkeypatch, tmp_path, 'for a; do last="$a"; done\necho junk > "$last"\n')
+    with pytest.raises(ExportError, match="libx264"):
+        export(p, tmp_path / "x.mp4", encoders=("h264_nvenc", "libx264"))
+    assert not (tmp_path / "x.mp4").exists() and not list(tmp_path.glob("*.part*"))
+
+
+def test_non_utf8_stderr_does_not_hang(monkeypatch, tmp_path):
+    p = fake_ffmpeg(monkeypatch, tmp_path,
+                    "i=0\nwhile [ $i -lt 3000 ]; do printf '\\377\\376 bad bytes\\n' >&2; i=$((i+1)); done\nexit 1\n")
+    with pytest.raises(ExportError, match="bad bytes"):
+        export(p, tmp_path / "x.mp4", encoders=("libx264",), timeout=20)

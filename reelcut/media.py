@@ -32,15 +32,28 @@ class MediaInfo:
     channels: int
 
 
+def _frames(stream: dict) -> int:
+    try:
+        return int(stream.get("nb_frames", "1") or 1)
+    except ValueError:
+        return 1
+
+
 def probe(path) -> MediaInfo:
     path = os.fspath(path)
     if not os.path.exists(path):
         raise MediaError(f"{path} is missing")
-    out = subprocess.run(["ffprobe", "-v", "error", "-print_format", "json", "-show_format", "-show_streams", path],
-                         capture_output=True, text=True, timeout=30)
+    try:
+        out = subprocess.run(["ffprobe", "-v", "error", "-print_format", "json", "-show_format", "-show_streams", path],
+                             capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30)
+    except (FileNotFoundError, subprocess.TimeoutExpired) as e:
+        raise MediaError(f"ffprobe couldn't run on {path}: {e}") from None
     if out.returncode != 0:
         raise MediaError(f"ffprobe can't read {path}: {out.stderr.strip()}")
-    data = json.loads(out.stdout)
+    try:
+        data = json.loads(out.stdout)
+    except json.JSONDecodeError:
+        raise MediaError(f"ffprobe gave unreadable output for {path}") from None
     streams = data.get("streams", [])
     # Embedded cover art shows up as a one-frame video stream; it isn't the picture.
     videos = [s for s in streams if s.get("codec_type") == "video" and not s.get("disposition", {}).get("attached_pic")]
@@ -48,7 +61,7 @@ def probe(path) -> MediaInfo:
     v = videos[0] if videos else {}
     a = audios[0] if audios else {}
     fmt = data.get("format", {})
-    still = bool(v) and (v.get("codec_name") in IMAGE_CODECS and int(v.get("nb_frames", "1") or 1) <= 1
+    still = bool(v) and (v.get("codec_name") in IMAGE_CODECS and _frames(v) <= 1
                          or "image2" in fmt.get("format_name", "") or fmt.get("format_name", "").endswith("_pipe"))
     return MediaInfo(path=path, duration=float(fmt.get("duration") or 0.0), width=int(v.get("width") or 0),
                      height=int(v.get("height") or 0), has_video=bool(v), has_audio=bool(a), still=still,
