@@ -237,6 +237,9 @@ def make_server(root: Path, port: int) -> tuple[ThreadingHTTPServer, App]:
 
 def serve(root: Path, port: int) -> None:
     workspace.ensure(root)
+    from .context import ensure_agents_md
+
+    ensure_agents_md(root)  # agents launched from the window start in the workspace and read it
     httpd, app = make_server(root, port)
 
     def watchdog() -> None:

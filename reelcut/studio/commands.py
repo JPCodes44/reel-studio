@@ -67,6 +67,8 @@ def add_parsers(sub) -> None:
                    help="repeat for several (default: the reel's platform)")
     p.add_argument("--when", help="YYYY-MM-DDTHH:MM, local time (default: post now)")
 
+    sub.add_parser("context", help="write .context/pack.md (and AGENTS.md/CLAUDE.md if missing) for the AI")
+
 
 def new_slug(args: argparse.Namespace) -> int:
     path = new_reel(workspace.ensure(), args.project, args.platform, args.force)
@@ -191,6 +193,16 @@ def cmd_post(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_context(args: argparse.Namespace) -> int:
+    from .context import ensure_agents_md, write_pack
+
+    root = workspace.ensure()
+    ensure_agents_md(root)
+    print(write_pack(root))
+    return 0
+
+
 COMMANDS: dict[str, Callable[[argparse.Namespace], int]] = {"lint": cmd_lint, "render": cmd_render, "transcribe": cmd_transcribe,
                                                         "silences": cmd_silences, "app": cmd_app,
-                                                        "log": cmd_log, "schedule": cmd_schedule, "post": cmd_post}
+                                                        "log": cmd_log, "schedule": cmd_schedule, "post": cmd_post,
+                                                        "context": cmd_context}
