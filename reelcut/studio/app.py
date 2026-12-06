@@ -29,7 +29,7 @@ from . import routes, workspace
 from .jobs import Jobs
 from .routes import App, FileReply
 
-PAGE_MODULES: tuple[str, ...] = ()  # page API modules, imported for their route registrations
+PAGE_MODULES: tuple[str, ...] = ("api_reels",)  # page API modules, imported for their route registrations
 IDLE_SHUTDOWN_S = 30 * 60  # the UI pings every 30 s; with no window open the server exits
 THEME_FILE = Path.home() / ".local/state/omarchy/current/theme/colors.toml"
 ICON = Path(__file__).resolve().parents[2] / "assets/icon.png"

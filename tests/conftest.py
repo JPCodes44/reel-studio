@@ -64,3 +64,59 @@ def studio():
     from reelcut.studio import workspace
 
     return workspace.ensure()
+
+
+class StudioClient:
+    """Talks to a running Reel Studio server like the page does (Host header, X-RS on POST)."""
+
+    def __init__(self, app):
+        self.app = app
+
+    def _call(self, method, path, body=None):
+        import http.client
+        import json
+
+        conn = http.client.HTTPConnection("127.0.0.1", self.app.port, timeout=30)
+        headers = {"Host": f"127.0.0.1:{self.app.port}"}
+        data = None
+        if method == "POST":
+            headers.update({"X-RS": "1", "Content-Type": "application/json"})
+            data = json.dumps(body or {})
+        conn.request(method, path, body=data, headers=headers)
+        r = conn.getresponse()
+        raw = r.read()
+        conn.close()
+        try:
+            return r.status, json.loads(raw)
+        except ValueError:
+            return r.status, raw
+
+    def get(self, path):
+        return self._call("GET", path)
+
+    def post(self, path, body=None):
+        return self._call("POST", path, body)
+
+    def wait_job(self, job_id, timeout=30.0):
+        import time
+
+        end = time.time() + timeout
+        while time.time() < end:
+            _, data = self.get(f"/api/job?id={job_id}")
+            if data["job"]["status"] != "running":
+                return data["job"]
+            time.sleep(0.05)
+        raise AssertionError("job never finished")
+
+
+@pytest.fixture
+def client(studio):
+    import threading
+
+    from reelcut.studio.app import make_server
+
+    httpd, app = make_server(studio, 0)
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    yield StudioClient(app)
+    httpd.shutdown()
+    httpd.server_close()
