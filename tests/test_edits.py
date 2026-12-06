@@ -158,3 +158,17 @@ def test_undo_stack_is_capped_at_the_limit():
 def test_history_limit_must_be_positive():
     with pytest.raises(ValueError):
         History(project(), limit=0)
+
+
+@pytest.mark.parametrize("target,props", [
+    ("clip_a", {"path": "rel.mp4"}),
+    ("music", {"path": "song.m4a"}),
+    ("look", {"lut": "looks/warm.cube"}),
+])
+def test_relative_media_paths_are_rejected_and_rolled_back(target, props):
+    h = History(project())
+    before = to_dict(h.project)
+    with pytest.raises(ValidationError, match="absolute"):
+        h.apply(SetProps(target, props))
+    assert to_dict(h.project) == before and not h.can_undo
+    h.apply(SetProps("music", {"path": "/media/song.m4a"}))  # absolute is fine

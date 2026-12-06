@@ -108,3 +108,11 @@ def test_import_file_never_overwrites_old(tmp_path):
         with pytest.raises(ValueError):
             import_file(old, target, force=True)
     assert old.read_text() == before
+
+
+def test_relative_base_dir_still_gives_absolute_paths(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    p = convert_old({"version": 1, "clips": [{"path": "a.mp4", "in": 0, "out": 2}], "music": {"path": "s.m4a"}},
+                    "sub")
+    p.validate()
+    assert p.clips[0].path == str(tmp_path / "sub" / "a.mp4") and p.music.path == str(tmp_path / "sub" / "s.m4a")

@@ -132,7 +132,7 @@ def _text(o: dict) -> Text:
 
 
 def convert_old(data: dict, base_dir) -> Project:
-    base = Path(base_dir)
+    base = Path(os.path.abspath(base_dir))  # media paths come out absolute even for a relative base_dir
     p = Project()
     p.clips.extend(c for c in (_clip(o, base) for o in data.get("clips", [])) if c)
 

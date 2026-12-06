@@ -7,6 +7,7 @@ naming the field (for example "tracks[0].items[2].speed"); nothing is clamped.
 from __future__ import annotations
 
 import math
+import os
 import re
 import types
 import typing
@@ -38,6 +39,12 @@ def check_range(path: str, value, lo: float, hi: float) -> None:
 def check_choice(path: str, value, choices) -> None:
     if value not in choices:
         raise ValidationError(path, f"must be one of {', '.join(map(str, choices))}, got {value!r}")
+
+
+def check_absolute(path: str, value: str) -> None:
+    """Media paths are absolute in memory (the .reel file stores them relative; load turns them back)."""
+    if not os.path.isabs(value):
+        raise ValidationError(path, f"must be an absolute path, got {value!r}")
 
 
 def check_color(path: str, value) -> None:
@@ -145,6 +152,7 @@ class Clip:
     def validate(self, path: str) -> None:
         if not isinstance(self.path, str) or not self.path:
             raise ValidationError(f"{path}.path", "must not be empty")
+        check_absolute(f"{path}.path", self.path)
         for name in ("audio", "still"):
             if not isinstance(getattr(self, name), bool):
                 raise ValidationError(f"{path}.{name}", "must be true or false")
@@ -336,6 +344,8 @@ class Music:
     def validate(self, path: str) -> None:
         if self.path is not None and not isinstance(self.path, str):
             raise ValidationError(f"{path}.path", "must be text or nothing")
+        if self.path is not None:
+            check_absolute(f"{path}.path", self.path)
         check_range(f"{path}.volume", self.volume, 0.0, 2.0)
         check_range(f"{path}.offset", self.offset, 0.0, C.MAX_START_SECONDS)
 
@@ -360,6 +370,8 @@ class Look:
             check_range(f"{path}.{name}", getattr(self, name), -1.0, 1.0)
         if self.lut is not None and not isinstance(self.lut, str):
             raise ValidationError(f"{path}.lut", "must be text or nothing")
+        if self.lut is not None:
+            check_absolute(f"{path}.lut", self.lut)
         if self.filter is not None:
             check_choice(f"{path}.filter", self.filter, tuple(C.FILTERS))
         check_range(f"{path}.filter_amount", self.filter_amount, 0.0, 1.0)
