@@ -75,3 +75,21 @@ def test_results_api(client, studio):
     assert client.post("/api/log", {"slug": "demo", "views": -3})[0] == 400
     assert client.post("/api/log", {"slug": "demo"})[0] == 400
     assert client.post("/api/log", {"slug": "nope", "views": 3})[0] == 400
+
+
+def test_per_post_with_zero_median():
+    posts = [row("a", 0), row("b", 0), row("c", 5)]
+    by_slug = {p["slug"]: p for p in results.per_post(posts)}
+    assert by_slug["c"]["verdict"] == "winner" and by_slug["c"]["ratio"] is None and by_slug["a"]["verdict"] == "solid"
+
+
+def test_summary_survives_hand_edited_log_lines(client, studio):
+    append(studio, row("a", 100))
+    with (studio / "performance" / "log.jsonl").open("ab") as f:
+        f.write(b'{"slug":"b","platform":"tiktok","views":5,"date":"2026-12-06","posted_at":"garbage"}\n')
+        f.write(b'\xff\xfe not utf-8\n')
+    append(studio, row("c", 300))
+    s = results.summary(studio)
+    assert sorted(p["slug"] for p in s["posts"]) == ["a", "c"]
+    status, data = client.get("/api/results")
+    assert status == 200 and len(data["posts"]) == 2

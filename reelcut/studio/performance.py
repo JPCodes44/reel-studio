@@ -41,6 +41,13 @@ class LogEntry(BaseModel):
     def _date(cls, v: str) -> str:
         return dt.date.fromisoformat(v).isoformat()
 
+    @field_validator("posted_at")
+    @classmethod
+    def _posted_at(cls, v: str | None) -> str | None:
+        if v is not None:
+            dt.datetime.fromisoformat(v)  # a bad value skips the line instead of breaking best_slots
+        return v
+
 
 def log_path(root: Path) -> Path:
     return root / "performance" / "log.jsonl"
@@ -58,7 +65,7 @@ def load_log(root: Path) -> list[LogEntry]:
     if not path.is_file():
         return []
     out = []
-    for line in path.read_text(encoding="utf-8").splitlines():
+    for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
         if not line.strip():
             continue
         try:
