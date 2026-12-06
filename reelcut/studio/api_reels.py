@@ -7,13 +7,15 @@ from pathlib import Path
 from typing import Any
 
 from ..core import constants as C
+from ..media import MediaError
 from . import agents, routes
 from .lint import Issue, has_errors, lint, safe_zone
+from .probecache import cached_probe
 from .render import render_reel
 from .routes import App
 from .schedule import load_schedule
 from .spec import ReelSpec, caption_text, load_spec, revisions, save_spec
-from .workspace import check_slug, reel_dir, slugs
+from .workspace import check_slug, media_path, media_rel, reel_dir, slugs
 
 RENDER_TIMEOUT_S = 1800
 EDITABLE = re.compile(
@@ -124,6 +126,63 @@ def reel_patch(app: App, body: dict[str, Any]) -> dict[str, Any]:
     with app.lock:
         folder, spec = _load(app.root, body.get("slug"))
         new = patch_spec(spec, body.get("path"), body.get("value"))
+        save_spec(folder, new)
+    return {"ok": True, "issues": [i.as_dict() for i in lint(new, app.root, folder.name)]}
+
+
+CLIP_DEFAULT_SECONDS = 5.0
+STILL_SECONDS = 3.0
+
+
+def _index(value: object, size: int, what: str) -> int:
+    if isinstance(value, bool) or not isinstance(value, int) or not 0 <= value < size:
+        raise ValueError(f"{what} {value!r} is out of range (the reel has {size} clip{'s' if size != 1 else ''})")
+    return value
+
+
+def new_clip(root: Path, file: object) -> dict[str, Any]:
+    """A fresh clip for media/<file>: up to 5 s of a video, 3 s of a photo."""
+    if not isinstance(file, str):
+        raise ValueError("file must be a media file name")
+    path = media_path(root, file)  # refuses names that climb out of media/
+    if not path.is_file():
+        raise ValueError(f"media/{file} doesn't exist")
+    try:
+        info = cached_probe(str(path))
+    except MediaError as e:
+        raise ValueError(f"media/{file} can't be read: {e}") from None
+    if not info.has_video:
+        raise ValueError(f"media/{file} has no picture, so it can't be a clip")
+    end = STILL_SECONDS if info.still else min(info.duration, CLIP_DEFAULT_SECONDS)
+    return {"file": media_rel(root, path), "start": 0.0, "end": round(end, 3)}
+
+
+def edit_clips(root: Path, spec: ReelSpec, body: dict[str, Any]) -> ReelSpec:
+    data = spec.model_dump(mode="json")
+    clips: list[dict[str, Any]] = data["clips"]
+    op = body.get("op")
+    if op == "add":
+        at = body.get("index")
+        at = len(clips) if at is None else at
+        if isinstance(at, bool) or not isinstance(at, int) or not 0 <= at <= len(clips):
+            raise ValueError(f"index {at!r} is out of range (the reel has {len(clips)} clips)")
+        clips.insert(at, new_clip(root, body.get("file")))
+    elif op == "move":
+        src = _index(body.get("from"), len(clips), "from")
+        dst = _index(body.get("to"), len(clips), "to")
+        clips.insert(dst, clips.pop(src))
+    elif op == "remove":
+        del clips[_index(body.get("index"), len(clips), "index")]
+    else:
+        raise ValueError(f"op must be add, move or remove, not {op!r}")
+    return ReelSpec.model_validate(data)
+
+
+@routes.post("/api/reel/clips")
+def reel_clips(app: App, body: dict[str, Any]) -> dict[str, Any]:
+    with app.lock:
+        folder, spec = _load(app.root, body.get("slug"))
+        new = edit_clips(app.root, spec, body)
         save_spec(folder, new)
     return {"ok": True, "issues": [i.as_dict() for i in lint(new, app.root, folder.name)]}
 

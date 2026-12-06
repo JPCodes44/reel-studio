@@ -163,3 +163,61 @@ def test_prompts_name_the_reelcut_command():
     assert "reelcut lint demo" in agents.prompt("revise", slug="demo").replace(agents.REELCUT, "reelcut")
     with pytest.raises(ValueError):
         agents.prompt("revise", slug="../x")
+
+
+def _clips(ws):
+    return [(c.file, c.start, c.end) for c in load_spec(ws / "reels/demo/spec.json").clips]
+
+
+def test_clips_add_appends_and_inserts(ws, client, media):
+    shutil.copy(media["photo"], ws / "media/photo.png")
+    status, data = client.post("/api/reel/clips", {"slug": "demo", "op": "add", "file": "photo.png"})
+    assert status == 200 and data["ok"] and isinstance(data["issues"], list)
+    assert _clips(ws)[-1] == ("photo.png", 0.0, 3.0)  # a photo gets 3 s
+    assert client.post("/api/reel/clips", {"slug": "demo", "op": "add", "file": "landscape.mp4", "index": 0})[0] == 200
+    clips = _clips(ws)
+    assert clips[0] == ("landscape.mp4", 0.0, 4.0)  # the 4 s fixture is shorter than the 5 s cap
+    assert len(clips) == 4 and len(revisions(ws / "reels/demo")) == 2
+
+
+def test_clips_add_caps_long_videos_at_five_seconds(ws, client, monkeypatch):
+    from reelcut.media import MediaInfo
+
+    info = MediaInfo(path="x", duration=42.0, width=720, height=1280, has_video=True, has_audio=True, still=False,
+                     video_codec="h264", audio_codec="aac", sample_rate=48000, channels=2)
+    monkeypatch.setattr(api_reels, "cached_probe", lambda path: info)
+    assert client.post("/api/reel/clips", {"slug": "demo", "op": "add", "file": "portrait.mp4"})[0] == 200
+    assert _clips(ws)[-1] == ("portrait.mp4", 0.0, 5.0)
+
+
+def test_clips_move_and_remove(ws, client):
+    assert client.post("/api/reel/clips", {"slug": "demo", "op": "move", "from": 0, "to": 1})[0] == 200
+    assert [c[0] for c in _clips(ws)] == ["portrait.mp4", "landscape.mp4"]
+    assert client.post("/api/reel/clips", {"slug": "demo", "op": "remove", "index": 0})[0] == 200
+    assert [c[0] for c in _clips(ws)] == ["landscape.mp4"]
+
+
+@pytest.mark.parametrize("body", [
+    {"op": "add", "file": "../secret.mp4"},            # outside media/
+    {"op": "add", "file": "/etc/passwd"},
+    {"op": "add", "file": "ghost.mp4"},                # missing file
+    {"op": "add", "file": "landscape.mp4", "index": 3},
+    {"op": "add", "file": "landscape.mp4", "index": -1},
+    {"op": "add"},
+    {"op": "move", "from": 0, "to": 2},
+    {"op": "move", "from": -1, "to": 0},
+    {"op": "move", "from": "0", "to": 1},
+    {"op": "remove", "index": 2},
+    {"op": "remove"},
+    {"op": "explode"},
+])
+def test_clips_errors_change_nothing(ws, client, body):
+    before = (ws / "reels/demo/spec.json").read_text()
+    assert client.post("/api/reel/clips", {"slug": "demo", **body})[0] == 400
+    assert (ws / "reels/demo/spec.json").read_text() == before
+    assert revisions(ws / "reels/demo") == []
+
+
+def test_clips_unknown_reel_and_bad_slug(ws, client):
+    assert client.post("/api/reel/clips", {"slug": "ghost", "op": "remove", "index": 0})[0] == 400
+    assert client.post("/api/reel/clips", {"slug": "../x", "op": "remove", "index": 0})[0] == 400

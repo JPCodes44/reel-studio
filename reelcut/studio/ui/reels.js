@@ -4,15 +4,27 @@
     list: [], agents: [], slug: localStorage.getItem("rs.reel") || "", detail: null, sig: "", built: false,
     safe: localStorage.getItem("rs.safe") === "1", pui: localStorage.getItem("rs.pui") !== "0",
     agent: localStorage.getItem("rs.agent") || "claude",
+    tab: "reels", media: null, filter: "", sel: -1,
+    auto: localStorage.getItem("rs.auto") !== "0", rendering: false, queued: false, timer: 0,
   };
+  const MIME_MEDIA = "application/x-rs-media", MIME_CLIP = "application/x-rs-clip";
   const NAMES = { claude: "Claude", codex: "Codex" };
   const view = () => $("#view-reels");
 
   function build() {
     view().innerHTML = `
       <aside class="list">
-        <div class="row" style="padding:4px 4px 8px"><b>Reels</b><span class="spacer"></span><button id="reel-new">New reel…</button></div>
+        <div class="tabs" role="tablist">
+          <button data-tab="reels" role="tab" aria-selected="true">Reels</button>
+          <button data-tab="media" role="tab" aria-selected="false">Media</button>
+          <span class="spacer"></span><button id="reel-new">New reel…</button>
+        </div>
         <div id="reel-list"></div>
+        <div id="media-pane" hidden>
+          <input id="media-filter" type="search" placeholder="Filter media…" aria-label="Filter media">
+          <div class="small muted" style="padding:6px 2px">Drag a file onto the clip strip or the preview.</div>
+          <div id="media-items"></div>
+        </div>
       </aside>
       <div class="stage" id="reel-stage"></div>
       <aside class="inspector" id="reel-inspector"></aside>
@@ -27,7 +39,44 @@
     $("#reel-new").onclick = openNew;
     $("#reel-new-close").onclick = () => $("#reel-new-dialog").close();
     $("#reel-list").onclick = (e) => { const it = e.target.closest(".item"); if (it) select(it.dataset.slug); };
+    $$(".tabs button[data-tab]").forEach((b) => { b.onclick = () => setTab(b.dataset.tab); });
+    $("#media-filter").oninput = (e) => { R.filter = e.target.value; renderMedia(); };
+    $("#media-items").addEventListener("dragstart", (e) => {
+      const it = e.target.closest(".mitem");
+      if (!it) return;
+      e.dataTransfer.setData(MIME_MEDIA, it.dataset.rel);
+      e.dataTransfer.effectAllowed = "copy";
+    });
     R.built = true;
+    if (location.hash === "#media") setTab("media");
+  }
+
+  function setTab(tab) {
+    R.tab = tab;
+    $$(".tabs button[data-tab]").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.tab === tab)));
+    $("#reel-list").hidden = tab !== "reels";
+    $("#media-pane").hidden = tab !== "media";
+    if (tab === "media") loadMedia().catch((e) => toast(e.message, true));
+  }
+
+  async function loadMedia() {
+    const j = await api("/api/media");
+    R.media = j.files.filter((f) => f.kind === "video" || f.kind === "image");
+    renderMedia();
+    if (R.detail && !R.detail.error) renderStrip();
+  }
+
+  function renderMedia() {
+    const el = $("#media-items");
+    if (!R.media) { el.innerHTML = '<p class="muted small">Loading…</p>'; return; }
+    const q = R.filter.trim().toLowerCase();
+    const shown = R.media.filter((f) => !q || f.rel.toLowerCase().includes(q));
+    el.innerHTML = shown.length ? shown.map((f) => `
+      <div class="mitem" draggable="true" data-rel="${esc(f.rel)}" title="${esc(f.rel)}">
+        <div class="mt" style="${f.thumb ? `background-image:url('${esc(f.thumb)}')` : ""}"></div>
+        <div style="min-width:0"><div class="t">${esc(f.rel)}</div>
+          <div class="s">${f.kind === "image" ? "photo" : esc(fmtSeconds(f.duration))}${f.error ? ' · <span class="err">unreadable</span>' : ""}</div></div>
+      </div>`).join("") : `<p class="muted small" style="padding:8px">${R.media.length ? "No match." : "No videos or photos in media/ yet."}</p>`;
   }
 
   function agentButtons(label) {
@@ -76,6 +125,8 @@
 
   async function select(slug) {
     R.slug = slug;
+    R.sel = -1;
+    clearTimeout(R.timer);
     localStorage.setItem("rs.reel", slug);
     renderList();
     await loadDetail();
@@ -105,7 +156,9 @@
         </div>
         <div class="safe" ${R.safe ? "" : "hidden"} style="left:${s.left * 100}%;top:${s.top * 100}%;width:${(s.right - s.left) * 100}%;height:${(s.bottom - s.top) * 100}%"></div>
       </div>
+      <div class="strip" id="clip-strip" aria-label="Clips in order"></div>
       <div class="row">
+        <label class="inline"><input type="checkbox" id="reel-auto" ${R.auto ? "checked" : ""}> Auto preview</label>
         <label class="inline"><input type="checkbox" id="reel-pui" ${R.pui ? "checked" : ""}> Platform UI</label>
         <label class="inline"><input type="checkbox" id="reel-safe" ${R.safe ? "checked" : ""}> Safe zone</label>
         ${d.is_draft ? '<span class="badge">draft render</span>' : ""}
@@ -117,6 +170,9 @@
       </div>
       <div class="progress" id="reel-progress" hidden><i></i></div>
       <div class="small muted" id="reel-progress-text"></div>`;
+    $("#reel-auto").onchange = (e) => { R.auto = e.target.checked; localStorage.setItem("rs.auto", R.auto ? "1" : "0"); if (R.auto) autoSoon(); };
+    wireDrop($(".phone", el));
+    renderStrip();
     $("#reel-pui").onchange = (e) => { R.pui = e.target.checked; localStorage.setItem("rs.pui", R.pui ? "1" : "0"); $(".pui", el).hidden = !R.pui; };
     $("#reel-safe").onchange = (e) => { R.safe = e.target.checked; localStorage.setItem("rs.safe", R.safe ? "1" : "0"); $(".safe", el).hidden = !R.safe; };
     $("#reel-render").onclick = (e) => render(false, e.currentTarget);
@@ -126,22 +182,171 @@
 
   async function render(draft, btn) {
     const slug = R.slug;
+    if (R.rendering) { R.queued = R.queued || draft; if (!draft) toast("A render is already running", true); return; }
+    R.rendering = true;
     await busy(btn, async () => {
-      const { job } = await post("/api/reel/render", { slug, draft });
-      const bar = $("#reel-progress"), text = $("#reel-progress-text");
-      bar.hidden = false;
-      const done = await watchJob(job.id, (j) => {
-        $("i", bar).style.width = `${Math.round(j.progress * 100)}%`;
-        text.textContent = `${draft ? "Draft render" : "Render"} ${Math.round(j.progress * 100)}%`;
-      });
-      if (done.status === "done") {
-        const n = (done.result.warnings || []).length;
-        toast(`${draft ? "Draft" : "Render"} finished${n ? ` with ${n} warning${n > 1 ? "s" : ""}` : ""}`);
-      } else {
-        toast(done.message || "Render failed", true);
+      try {
+        const { job } = await post("/api/reel/render", { slug, draft });
+        const done = await watchJob(job.id, (j) => {
+          if (slug !== R.slug) return;
+          const bar = $("#reel-progress"), text = $("#reel-progress-text");
+          if (!bar) return;
+          bar.hidden = false;
+          $("i", bar).style.width = `${Math.round(j.progress * 100)}%`;
+          text.textContent = `${draft ? "Draft render" : "Render"} ${Math.round(j.progress * 100)}%`;
+        });
+        if (done.status === "done") {
+          const n = (done.result.warnings || []).length;
+          toast(`${draft ? "Draft" : "Render"} finished${n ? ` with ${n} warning${n > 1 ? "s" : ""}` : ""}`);
+        } else {
+          toast(done.message || "Render failed", true);
+        }
+        await refresh(true);
+      } finally {
+        R.rendering = false;
+        if (R.queued) { R.queued = false; autoSoon(); }
       }
-      await refresh(true);
     });
+  }
+
+  // Auto preview: a Draft render shortly after the last clip change (debounced). If one is already
+  // running -- here or started from elsewhere -- one follow-up waits for it instead of piling up.
+  function autoSoon() {
+    clearTimeout(R.timer);
+    if (!R.auto || !R.slug) return;
+    R.timer = setTimeout(autoRun, 1500);
+  }
+
+  async function autoRun() {
+    if (!R.auto || !R.slug) return;
+    if (R.rendering) { R.queued = true; return; }
+    try {
+      const { jobs } = await api("/api/jobs");
+      if (jobs.some((j) => j.kind === "render" && j.key === R.slug && j.status === "running")) { R.timer = setTimeout(autoRun, 1500); return; }
+    } catch { /* the render call below reports a dead server */ }
+    const draft = $("#reel-draft");
+    if (draft) render(true, draft); else render(true, null);
+  }
+
+  // ---- clip strip and drag and drop ----
+  function clipTime(c) { return `${(+c.start).toFixed(1)}–${(+c.end).toFixed(1)} s`; }
+
+  function renderStrip() {
+    const el = $("#clip-strip");
+    if (!el || !R.detail || R.detail.error) return;
+    const clips = R.detail.spec.clips;
+    const thumbOf = (rel) => { const m = R.media && R.media.find((f) => f.rel === rel); return m && m.thumb ? m.thumb : `/thumb?rel=${encodeURIComponent(rel)}`; };
+    el.innerHTML = clips.length ? clips.map((c, i) => `
+      <div class="tile ${i === R.sel ? "on" : ""}" draggable="true" data-i="${i}" title="${esc(c.file)}">
+        <div class="tt" style="background-image:url('${esc(thumbOf(c.file))}')"></div>
+        <button class="x ghost" data-del="${i}" aria-label="Remove clip ${i + 1}" title="Remove">×</button>
+        <div class="tn">${i + 1}. ${esc(c.file)}</div>
+        <div class="tm">${esc(clipTime(c))}</div>
+      </div>`).join("") : '<div class="muted small strip-empty">Drag media here to add clips.</div>';
+    wireStrip(el);
+  }
+
+  function insertAt(el, x) {
+    const tiles = $$(".tile", el);
+    let at = tiles.length;
+    for (let k = 0; k < tiles.length; k++) {
+      const r = tiles[k].getBoundingClientRect();
+      if (x < r.left + r.width / 2) { at = k; break; }
+    }
+    return at;
+  }
+
+  function showMark(el, at) {
+    $$(".tile", el).forEach((t, k) => {
+      t.classList.toggle("mark-before", k === at);
+      t.classList.toggle("mark-after", at === $$(".tile", el).length && k === at - 1);
+    });
+    el.classList.toggle("mark-empty", at === 0 && !$(".tile", el));
+  }
+
+  function clearMark(el) { $$(".tile", el).forEach((t) => t.classList.remove("mark-before", "mark-after")); el.classList.remove("mark-empty", "over"); }
+
+  function wireStrip(el) {
+    el.ondragstart = (e) => {
+      const t = e.target.closest(".tile");
+      if (!t) return;
+      e.dataTransfer.setData(MIME_CLIP, t.dataset.i);
+      e.dataTransfer.effectAllowed = "move";
+      t.classList.add("dragging");
+    };
+    el.ondragend = () => { $$(".tile", el).forEach((t) => t.classList.remove("dragging")); clearMark(el); };
+    el.ondragover = (e) => {
+      const types = e.dataTransfer.types;
+      if (!types.includes(MIME_MEDIA) && !types.includes(MIME_CLIP)) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = types.includes(MIME_CLIP) ? "move" : "copy";
+      el.classList.add("over");
+      showMark(el, insertAt(el, e.clientX));
+    };
+    el.ondragleave = (e) => { if (!el.contains(e.relatedTarget)) clearMark(el); };
+    el.ondrop = (e) => {
+      e.preventDefault();
+      const at = insertAt(el, e.clientX);
+      clearMark(el);
+      const rel = e.dataTransfer.getData(MIME_MEDIA), from = e.dataTransfer.getData(MIME_CLIP);
+      if (rel) clipEdit({ op: "add", file: rel, index: at });
+      else if (from !== "") {
+        const f = Number(from), to = at > f ? at - 1 : at;
+        if (to !== f) clipEdit({ op: "move", from: f, to });
+      }
+    };
+    el.onclick = (e) => {
+      const del = e.target.closest("[data-del]");
+      if (del) { e.stopPropagation(); clipEdit({ op: "remove", index: Number(del.dataset.del) }); return; }
+      const t = e.target.closest(".tile");
+      if (t) selectClip(Number(t.dataset.i));
+    };
+    el.ondblclick = (e) => { const t = e.target.closest(".tile"); if (t) selectClip(Number(t.dataset.i)); };
+  }
+
+  // Dropping a media file on the phone preview appends it.
+  function wireDrop(phone) {
+    phone.ondragover = (e) => {
+      if (!e.dataTransfer.types.includes(MIME_MEDIA)) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = "copy";
+      phone.classList.add("over");
+    };
+    phone.ondragleave = () => phone.classList.remove("over");
+    phone.ondrop = (e) => {
+      e.preventDefault();
+      phone.classList.remove("over");
+      const rel = e.dataTransfer.getData(MIME_MEDIA);
+      if (rel) clipEdit({ op: "add", file: rel });
+    };
+  }
+
+  function selectClip(i) {
+    R.sel = i;
+    $$("#clip-strip .tile").forEach((t) => t.classList.toggle("on", Number(t.dataset.i) === i));
+    const box = $(`#reel-inspector [data-clip="${i}"]`);
+    if (box) {
+      box.scrollIntoView({ behavior: "smooth", block: "center" });
+      $$("#reel-inspector .edit.sel").forEach((x) => x.classList.remove("sel"));
+      box.classList.add("sel");
+      const first = $("input", box);
+      if (first) first.focus({ preventScroll: true });
+    }
+  }
+
+  async function clipEdit(body) {
+    const slug = R.slug;
+    try {
+      await post("/api/reel/clips", { slug, ...body });
+    } catch (e) {
+      toast(e.message, true);
+      return;
+    }
+    if (body.op === "add") R.sel = body.index === undefined ? R.detail.spec.clips.length : body.index;
+    else if (body.op === "remove") R.sel = -1;
+    else R.sel = body.to;
+    await refresh(true);
+    autoSoon();
   }
 
   function field(label, path, value, step = "0.1") {
@@ -183,7 +388,7 @@
         <div class="grid3">${field("At (s)", `texts.${i}.at`, t.at)}${field("Duration", `texts.${i}.duration`, t.duration)}${field("Y (0–1)", `texts.${i}.y`, t.y, "0.01")}</div></div>`).join("")
         || '<div class="small muted">No texts.</div>'}
       <h2>Clips</h2>
-      ${s.clips.map((c, i) => `<div class="edit"><div class="small"><b>${i + 1}.</b> ${esc(c.file)}</div>
+      ${s.clips.map((c, i) => `<div class="edit ${i === R.sel ? "sel" : ""}" data-clip="${i}"><div class="small"><b>${i + 1}.</b> ${esc(c.file)}</div>
         <div class="grid3">${field("Start", `clips.${i}.start`, c.start)}${field("End", `clips.${i}.end`, c.end)}${field("Speed", `clips.${i}.speed`, c.speed, "0.05")}</div></div>`).join("")
         || '<div class="small muted">No clips.</div>'}
       <h2>Revise with an agent</h2>
@@ -217,6 +422,7 @@
     try {
       await post("/api/reel/patch", { slug: R.slug, path: input.dataset.path, value });
       toast("Saved");
+      if (/^clips\./.test(input.dataset.path)) autoSoon();
     } catch (e) {
       toast(e.message, true);
     }
