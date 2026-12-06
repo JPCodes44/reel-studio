@@ -175,3 +175,15 @@ def test_the_real_transport_is_blocked_in_tests():
 def test_build_post_without_a_first_comment():
     post = build_post(CFG, ["tiktok"], WHEN, "c", "t", {"id": "u", "path": "p"})
     assert post["posts"][0]["value"] == [{"content": "c", "image": [{"id": "u", "path": "p"}]}]
+
+
+def test_delete_does_not_mistake_a_404_in_the_body_for_a_404_status():
+    with pytest.raises(PostizError, match="500") as e:
+        Client(CFG, Recorder(http_error(500, b"<html>error 404 request 404404</html>"))).delete("post-1")
+    assert e.value.status == 500
+
+
+def test_delete_quotes_the_post_id():
+    rec = Recorder(b"")
+    Client(CFG, rec).delete("a/b?c#d")
+    assert rec.requests[0]["url"] == "https://api.postiz.com/public/v1/posts/a%2Fb%3Fc%23d"

@@ -12,6 +12,7 @@ import datetime as dt
 import json
 import secrets
 import urllib.error
+import urllib.parse
 import urllib.request
 from collections.abc import Callable
 from pathlib import Path
@@ -30,7 +31,9 @@ Transport = Callable[[urllib.request.Request, float], bytes]
 
 
 class PostizError(ValueError):
-    pass
+    def __init__(self, message: str, status: int | None = None) -> None:
+        super().__init__(message)
+        self.status = status  # HTTP status, None for network and parse errors
 
 
 def urlopen_transport(req: urllib.request.Request, timeout: float) -> bytes:
@@ -59,7 +62,7 @@ class Client:
         except urllib.error.HTTPError as e:
             detail = e.read().decode(errors="replace")[:400]
             hint = HINTS.get(e.code)
-            raise PostizError(f"Postiz {e.code}{' ' + hint if hint else ''}: {detail}") from None
+            raise PostizError(f"Postiz {e.code}{' ' + hint if hint else ''}: {detail}", e.code) from None
         except urllib.error.URLError as e:
             raise PostizError(f"Can't reach Postiz at {self.cfg.base_url}: {e.reason}") from None
         except TimeoutError:
@@ -105,9 +108,9 @@ class Client:
 
     def delete(self, post_id: str) -> None:
         try:
-            self._request("DELETE", f"/posts/{post_id}")
+            self._request("DELETE", f"/posts/{urllib.parse.quote(post_id, safe='')}")
         except PostizError as e:
-            if "404" not in str(e):  # 404 = already gone, which is what we wanted
+            if e.status != 404:  # 404 = already gone, which is what we wanted
                 raise
 
 
