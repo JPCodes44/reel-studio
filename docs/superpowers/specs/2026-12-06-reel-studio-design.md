@@ -100,9 +100,9 @@ block render; warnings show in the window.
   fills the prompt template live, and offers Copy prompt / Run in Claude / Run in Codex (opens the
   agent in a terminal in the workspace, like the Revise buttons). Definitions live in
   `reelcut/workflows/*.toml` + template files so new workflows are added without code changes.
-  **BlockFrame's prompt text is private course material**: it is never copied into the repo; the
-  card reads it at run time from `~/.claude/skills/blockframe-video/prompts/` (path is a setting) and
-  shows "prompts not found" if missing. Tests use a fake prompts folder.
+  BlockFrame's prompt text (the user's purchased course material) is included in the repo as
+  workflow template files, copied from `~/.claude/skills/blockframe-video/prompts/`. The user asked
+  for this; it is fine only because `JPCodes44/reelcut-py` is a private repo — keep it private.
 
 Long work (render, transcribe) runs in background threads with a job id, progress polled by the
 page, a log file, and a timeout. The page never blocks.
