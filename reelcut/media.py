@@ -1,0 +1,67 @@
+"""What a media file holds, from ffprobe."""
+
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+from dataclasses import dataclass
+
+from .core import constants as C
+from .core.model import Clip
+
+IMAGE_CODECS = {"png", "mjpeg", "webp", "bmp", "tiff", "gif", "hevc_image", "av1_image", "jpegxl"}
+
+
+class MediaError(RuntimeError):
+    pass
+
+
+@dataclass
+class MediaInfo:
+    path: str
+    duration: float
+    width: int
+    height: int
+    has_video: bool
+    has_audio: bool
+    still: bool
+    video_codec: str
+    audio_codec: str
+    sample_rate: int
+    channels: int
+
+
+def probe(path) -> MediaInfo:
+    path = os.fspath(path)
+    if not os.path.exists(path):
+        raise MediaError(f"{path} is missing")
+    out = subprocess.run(["ffprobe", "-v", "error", "-print_format", "json", "-show_format", "-show_streams", path],
+                         capture_output=True, text=True, timeout=30)
+    if out.returncode != 0:
+        raise MediaError(f"ffprobe can't read {path}: {out.stderr.strip()}")
+    data = json.loads(out.stdout)
+    streams = data.get("streams", [])
+    # Embedded cover art shows up as a one-frame video stream; it isn't the picture.
+    videos = [s for s in streams if s.get("codec_type") == "video" and not s.get("disposition", {}).get("attached_pic")]
+    audios = [s for s in streams if s.get("codec_type") == "audio"]
+    v = videos[0] if videos else {}
+    a = audios[0] if audios else {}
+    fmt = data.get("format", {})
+    still = bool(v) and (v.get("codec_name") in IMAGE_CODECS and int(v.get("nb_frames", "1") or 1) <= 1
+                         or "image2" in fmt.get("format_name", "") or fmt.get("format_name", "").endswith("_pipe"))
+    return MediaInfo(path=path, duration=float(fmt.get("duration") or 0.0), width=int(v.get("width") or 0),
+                     height=int(v.get("height") or 0), has_video=bool(v), has_audio=bool(a), still=still,
+                     video_codec=v.get("codec_name", ""), audio_codec=a.get("codec_name", ""),
+                     sample_rate=int(a.get("sample_rate") or 0), channels=int(a.get("channels") or 0))
+
+
+def clip_from_file(path) -> Clip:
+    info = probe(path)
+    if not info.has_video:
+        raise MediaError(f"{info.path} has no picture")
+    if info.still:
+        return Clip(os.path.abspath(info.path), in_=0.0, out=C.PHOTO_SECONDS, still=True, audio=False,
+                    source_duration=C.MAX_PHOTO_SECONDS, width=info.width, height=info.height)
+    return Clip(os.path.abspath(info.path), in_=0.0, out=info.duration, source_duration=info.duration,
+                audio=info.has_audio, width=info.width, height=info.height)
