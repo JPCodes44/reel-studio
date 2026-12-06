@@ -59,3 +59,30 @@ def test_not_json(tmp_path):
     bad.write_text("{nope")
     with pytest.raises(ValidationError, match="not valid JSON"):
         projectfile.load(bad)
+
+
+def test_non_utf8_file_is_a_validation_error(tmp_path):
+    bad = tmp_path / "binary.reel"
+    bad.write_bytes(b"\xff\xfe\x00")
+    with pytest.raises(ValidationError, match="not valid JSON"):
+        projectfile.load(bad)
+
+
+def _umask():
+    old = os.umask(0)
+    os.umask(old)
+    return old
+
+
+def test_new_file_gets_the_umask_mode(tmp_path):
+    target = tmp_path / "new.reel"
+    projectfile.save(Project(), target)
+    assert os.stat(target).st_mode & 0o777 == 0o666 & ~_umask()
+
+
+def test_saving_over_a_file_keeps_its_mode(tmp_path):
+    target = tmp_path / "shared.reel"
+    projectfile.save(Project(), target)
+    os.chmod(target, 0o640)
+    projectfile.save(Project(), target)
+    assert os.stat(target).st_mode & 0o777 == 0o640

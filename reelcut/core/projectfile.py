@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import stat
 import tempfile
 from pathlib import Path
 
@@ -33,7 +34,7 @@ def load(path) -> Project:
     path = Path(path).resolve()
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
-    except json.JSONDecodeError as e:
+    except (json.JSONDecodeError, UnicodeDecodeError) as e:
         raise ValidationError(str(path), f"is not valid JSON ({e})") from None
     if not isinstance(data, dict):
         raise ValidationError(str(path), "is not a Reelcut project")
@@ -63,15 +64,26 @@ def dumps(project: Project, base_dir) -> str:
     return json.dumps(data, indent=1, ensure_ascii=False) + "\n"
 
 
+def _mode_for(path: Path) -> int:
+    """The mode a saved file gets: the existing file's, else the umask default."""
+    if path.exists():
+        return stat.S_IMODE(os.stat(path).st_mode)
+    umask = os.umask(0)
+    os.umask(umask)
+    return 0o666 & ~umask
+
+
 def save(project: Project, path) -> None:
     project.validate()
     path = Path(path).resolve()
     text = dumps(project, path.parent)
+    mode = _mode_for(path)
     fd, tmp = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=path.parent)
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             f.write(text)
             f.flush()
+            os.fchmod(f.fileno(), mode)
             os.fsync(f.fileno())
         os.replace(tmp, path)
     except BaseException:
