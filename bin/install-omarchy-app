@@ -1,0 +1,12 @@
+#!/bin/bash
+# Add Reel Studio to the Omarchy app launcher (SUPER + SPACE), using Omarchy's own installer.
+# Remove it again with: omarchy webapp remove "Reel Studio"
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)"
+cd "$ROOT"
+uv sync -q
+uv run reelcut icon --out assets/icon.png >/dev/null
+chmod +x bin/reel-studio
+omarchy-webapp-install "Reel Studio" "http://127.0.0.1:8766/" "$ROOT/assets/icon.png" "$ROOT/bin/reel-studio"
+echo "Installed. Open it from the launcher: SUPER + SPACE → Reel Studio"

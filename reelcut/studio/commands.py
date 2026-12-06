@@ -7,6 +7,7 @@ import datetime as dt
 import json
 import sys
 from collections.abc import Callable
+from pathlib import Path
 
 from . import schedule, workspace
 from .lint import has_errors, lint
@@ -68,6 +69,8 @@ def add_parsers(sub) -> None:
     p.add_argument("--when", help="YYYY-MM-DDTHH:MM, local time (default: post now)")
 
     sub.add_parser("context", help="write .context/pack.md (and AGENTS.md/CLAUDE.md if missing) for the AI")
+    p = sub.add_parser("icon", help="draw the Reel Studio app icon")
+    p.add_argument("--out", help="PNG path (default: assets/icon.png in the repo)")
 
 
 def new_slug(args: argparse.Namespace) -> int:
@@ -202,7 +205,14 @@ def cmd_context(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_icon(args: argparse.Namespace) -> int:
+    from .icon import DEFAULT, make_icon
+
+    print(make_icon(Path(args.out) if args.out else DEFAULT))
+    return 0
+
+
 COMMANDS: dict[str, Callable[[argparse.Namespace], int]] = {"lint": cmd_lint, "render": cmd_render, "transcribe": cmd_transcribe,
                                                         "silences": cmd_silences, "app": cmd_app,
                                                         "log": cmd_log, "schedule": cmd_schedule, "post": cmd_post,
-                                                        "context": cmd_context}
+                                                        "context": cmd_context, "icon": cmd_icon}

@@ -1,0 +1,31 @@
+#!/bin/bash
+# Launch Reel Studio as an Omarchy app window. Starts the local server on first launch;
+# later launches reuse it. The server exits on its own 30 min after the last window closes.
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)"
+PORT="${REEL_STUDIO_PORT:-8766}"
+URL="http://127.0.0.1:${PORT}/"
+STATE="${XDG_STATE_HOME:-$HOME/.local/state}/reel-studio"
+UV="$(command -v uv || echo "$HOME/.local/bin/uv")"
+
+up() { curl -fs -o /dev/null --max-time 1 "${URL}api/ping"; }
+
+if ! up; then
+  mkdir -p "$STATE"
+  cd "$ROOT"
+  setsid "$UV" run --project "$ROOT" reelcut app --port "$PORT" >>"$STATE/server.log" 2>&1 </dev/null &
+  for _ in $(seq 1 100); do up && break; sleep 0.1; done
+  if ! up; then
+    msg="Reel Studio didn't start: see $STATE/server.log"
+    command -v notify-send >/dev/null && notify-send -u critical "Reel Studio" "$msg"
+    echo "$msg" >&2
+    exit 1
+  fi
+fi
+
+[[ "${1:-}" == "--server-only" ]] && exit 0
+if command -v omarchy-launch-webapp >/dev/null; then
+  exec omarchy-launch-webapp "$URL"
+fi
+exec xdg-open "$URL"
