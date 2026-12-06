@@ -1,0 +1,7 @@
+[
+  {"id": "int-tt-1", "name": "My TikTok", "identifier": "tiktok", "picture": "https://cdn.example/tt.png", "disabled": false, "profile": "me", "customer": null},
+  {"id": "int-ig-1", "name": "My Instagram", "identifier": "instagram-standalone", "picture": null, "disabled": false},
+  {"id": "int-yt-1", "name": "My Channel", "identifier": "youtube", "picture": null, "disabled": false},
+  {"id": "int-fb-1", "name": "My Page", "identifier": "facebook", "picture": null, "disabled": true},
+  {"id": "int-x-1", "name": "Me on X", "identifier": "x", "picture": null, "disabled": false}
+]
