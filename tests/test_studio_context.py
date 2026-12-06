@@ -11,7 +11,7 @@ from reelcut.studio.spec import ReelSpec, save_spec
 
 def test_the_example_is_a_valid_spec():
     spec = ReelSpec.model_validate(context.EXAMPLE)
-    assert spec.clips and spec.texts and spec.captions.source == "words.json"
+    assert spec.clips and spec.texts and spec.captions.source == "none"
 
 
 def test_pack_on_an_empty_workspace(studio):
@@ -79,3 +79,39 @@ def test_pack_states_the_spec_semantics_from_the_constants(studio):
     for names in (C.TRANSITIONS, C.TEXT_STYLES, C.CAPTION_STYLES, C.ANIMATIONS, C.FILTERS, C.MOTIONS):
         for name in names:
             assert name in section, name
+
+
+def test_the_example_lints_clean(studio):
+    import os
+
+    from reelcut.media import MediaInfo
+    from reelcut.studio.lint import lint
+
+    def probe(path):
+        ext = os.path.splitext(path)[1]
+        kind = dict(duration=30.0, width=1080, height=1920, has_video=True, has_audio=True, still=False)
+        if ext in (".jpg", ".png"):
+            kind.update(duration=0.04, has_audio=False, still=True)
+        if ext == ".m4a":
+            kind.update(width=0, height=0, has_video=False)
+        return MediaInfo(path=path, video_codec="h264", audio_codec="aac", sample_rate=48000, channels=2, **kind)
+
+    spec = ReelSpec.model_validate(context.EXAMPLE)
+    files = [c.file for c in spec.clips] + [o.file for o in spec.overlays] + [spec.music.file]
+    for rel in files:
+        path = studio / "media" / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"x")
+    (studio / "reels/pencil").mkdir(parents=True)
+    assert lint(spec, studio, "pencil", probe=probe) == []
+
+
+def test_a_broken_schedule_and_a_binary_note_do_not_stop_the_pack(studio):
+    (studio / "schedule.json").write_text("{not json")
+    (studio / "context/notes.md").write_bytes(b"caf\xe9 \xff\xfe notes")
+    (studio / "context/dir.md").mkdir()
+    folder = studio / "reels/pencil-reel"
+    folder.mkdir(parents=True)
+    save_spec(folder, ReelSpec(title="Pencil reel"), revision=False)
+    pack = context.build_pack(studio)
+    assert "| pencil-reel | Pencil reel |" in pack and "notes" in pack

@@ -239,7 +239,10 @@ def serve(root: Path, port: int) -> None:
     workspace.ensure(root)
     from .context import ensure_agents_md
 
-    ensure_agents_md(root)  # agents launched from the window start in the workspace and read it
+    try:
+        ensure_agents_md(root)  # agents launched from the window start in the workspace and read it
+    except OSError as e:
+        print(f"reelcut: could not write AGENTS.md: {e}", file=sys.stderr)
     httpd, app = make_server(root, port)
 
     def watchdog() -> None:

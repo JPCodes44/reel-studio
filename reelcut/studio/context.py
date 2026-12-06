@@ -7,6 +7,7 @@ Claude Code and Codex how to work in the workspace; they are written once and th
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 from typing import Any
 
@@ -34,9 +35,9 @@ EXAMPLE: dict[str, Any] = {
         {"file": "pencil/photo.jpg", "end": 2.0, "motion": "zoom-in", "volume": 0},
     ],
     "overlays": [{"file": "logo.png", "at": 6.0, "duration": 2.0, "x": 0.8, "y": 0.15, "scale": 0.25}],
-    "texts": [{"text": "This pencil never ends", "at": 0.0, "duration": 2.0, "y": 0.22, "size": 110,
+    "texts": [{"text": "This pencil\nnever ends", "at": 0.0, "duration": 2.0, "y": 0.25, "size": 90,
                "style": "plain", "entrance": "pop"}],
-    "captions": {"source": "words.json", "style": "highlight", "y": None},
+    "captions": {"source": "none", "style": "highlight", "y": None},
     "music": {"file": "music/upbeat.m4a", "start": 12.0, "volume": 0.3, "duck": True},
     "look": None,
     "post": {"caption": "I tested it for a month.", "hashtags": ["#pencil", "#stationery"],
@@ -74,10 +75,10 @@ the Reel Studio window previews, schedules and posts them.
 
 
 def _notes(root: Path) -> str:
-    files = sorted((root / "context").glob("*.md"))
+    files = [p for p in sorted((root / "context").glob("*.md")) if p.is_file()]
     if not files:
         return "No notes yet. The user can add brand.md, voice.md and what-works.md to context/.\n"
-    return "\n".join(f"### context/{p.name}\n\n{p.read_text(encoding='utf-8').strip()}\n" for p in files)
+    return "\n".join(f"### context/{p.name}\n\n{p.read_text(encoding='utf-8', errors='replace').strip()}\n" for p in files)
 
 
 def _values() -> str:
@@ -101,6 +102,16 @@ def _semantics() -> str:
         f"Text `entrance`, exactly: {', '.join(C.ANIMATIONS)}.\n"
         f"- `look` is null or exactly one of: {', '.join(C.FILTERS)}.\n"
         f"- Photo `motion` (photos only), exactly: {', '.join(C.MOTIONS)}. A photo clip plays for end minus start seconds.\n"
+        "- Texts: `x` and `y` are 0-1 fractions of the frame (centre of the text). Lint estimates a line's width as "
+        "0.55 x `size` per character and warns when it leaves the platform safe zone, so keep lines short and use `\\n` "
+        "to break them.\n"
+        f"- Photo clips may show for at most {C.MAX_PHOTO_SECONDS:g} s (end minus start).\n"
+        "- Overlays: `at`/`duration` are reel seconds, `x`/`y` the centre as 0-1 fractions, `scale` 0.1-1 of the frame "
+        "width; `start` (source seconds) only matters for video overlays.\n"
+        "- `music.volume` is 0-2 (default 0.35); `music.start` is song seconds; `duck` lowers it under speech.\n"
+        "- Captions: `captions.source = \"words.json\"` reads `reels/<slug>/words.json` (not the media sidecar). Make it "
+        f"with `{REELCUT} transcribe <slug>` AFTER spec.json exists, and re-run it whenever the clips change. "
+        "Until it exists lint reports an error, so the example uses `\"none\"`.\n"
         "- `volume` 0 mutes a clip's own sound; any value above 0 plays it at full volume.\n"
     )
 
@@ -157,7 +168,10 @@ def _reels(root: Path) -> str:
     names = slugs(root)
     if not names:
         return "No reels yet.\n"
-    schedule = load_schedule(root) if (root / "schedule.json").exists() else []
+    try:
+        schedule = load_schedule(root) if (root / "schedule.json").exists() else []
+    except (ValueError, OSError):
+        schedule = []  # a broken schedule.json must not stop the pack
     lines = ["| slug | title | platform | status |", "| --- | --- | --- | --- |"]
     for slug in names:
         try:
@@ -202,7 +216,7 @@ def ensure_agents_md(root: Path) -> list[Path]:
     wrote = []
     for name, text in (("AGENTS.md", AGENTS_MD), ("CLAUDE.md", "@AGENTS.md\n")):
         path = root / name
-        if not path.exists():
+        if not os.path.lexists(path):
             atomic_write(path, text)
             wrote.append(path)
     return wrote
