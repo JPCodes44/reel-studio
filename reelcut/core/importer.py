@@ -17,6 +17,17 @@ from .model import (Captions, Clip, Effect, Grade, Look, Music, Placement, Post,
                     Word)
 
 
+# Safe zones (left, right, bottom) from the C++ platform table, src/posting.cpp.
+_SAFE_ZONES = {"instagram": (40, 1080 - 130, 1920 - 420), "facebook": (65, 1080 - 120, 1920 - 670),
+               "youtube": (48, 1080 - 190, 1920 - 520), "tiktok": (40, 1080 - 150, 1920 - 480)}
+
+
+def _caption_home(platform: str) -> tuple[float, float]:
+    """Project::captionHome in src/project.cpp: x = safe-zone centre, y = 190px above its bottom."""
+    left, right, bottom = _SAFE_ZONES[platform]
+    return (left + right) / 2 / 1080.0, (bottom - 190) / 1920.0
+
+
 def _num(value, default: float) -> float:
     try:
         v = float(value)
@@ -163,17 +174,24 @@ def convert_old(data: dict, base_dir) -> Project:
         start = max(0.0, _num(o.get("start"), 0.0))
         words.append(Word(str(o.get("text", "")), start, max(start, _num(o.get("end"), start))))
     defaults = Captions()
+    post = data.get("post", {}) or {}
+    platform = data.get("platform")
+    platform = platform if platform in C.PLATFORMS else "instagram"
+    cx, cy = _clamp(data.get("captionX"), 0, 1, defaults.x), _clamp(data.get("captionY"), 0, 1, defaults.y)
+    # Like project.cpp: files from before captionAuto count as never moved when
+    # still on the old fixed default; auto captions sit at the platform's home.
+    auto = bool(data["captionAuto"]) if "captionAuto" in data else (
+        math.isclose(cx, 0.5, rel_tol=1e-12) and math.isclose(cy, 0.68, rel_tol=1e-12))
+    if auto:
+        cx, cy = _caption_home(platform)
     p.captions = Captions(words=words,
                           style=data.get("captionStyle") if data.get("captionStyle") in C.CAPTION_STYLES else "highlight",
-                          x=_clamp(data.get("captionX"), 0, 1, defaults.x), y=_clamp(data.get("captionY"), 0, 1, defaults.y),
-                          scale=_clamp(data.get("captionScale"), 0.5, 2.0, 1.0), auto=bool(data.get("captionAuto", True)))
+                          x=cx, y=cy, scale=_clamp(data.get("captionScale"), 0.5, 2.0, 1.0), auto=auto)
     l = data.get("look", {}) or {}
     p.look = Look(exposure=_clamp(l.get("exposure"), -1, 1, 0), contrast=_clamp(l.get("contrast"), -1, 1, 0),
                   saturation=_clamp(l.get("saturation"), -1, 1, 0), temperature=_clamp(l.get("temperature"), -1, 1, 0),
                   lut=_path(l.get("lut"), base), filter=l.get("filter") if l.get("filter") in C.FILTERS else None,
                   filter_amount=_clamp(l.get("filterAmount"), 0, 1, 1.0), grade=_grade(l.get("grade")))
-    post = data.get("post", {}) or {}
-    platform = data.get("platform")
     p.post = Post(caption=str(post.get("caption", "")), hashtags=str(post.get("hashtags", "")),
                   platform=platform if platform in C.PLATFORMS else "instagram")
     return p
@@ -185,6 +203,8 @@ def import_file(old_path, new_path=None, force: bool = False) -> Path:
     if not isinstance(data, dict) or not projectfile.is_old_format(data):
         raise ValueError(f"{old_path} is not an old Reelcut project")
     new_path = Path(new_path).resolve() if new_path else old_path.with_name(old_path.stem + ".v2.reel")
+    if new_path == old_path or (new_path.exists() and new_path.samefile(old_path)):
+        raise ValueError(f"refusing to overwrite the old project {old_path}")
     if new_path.exists() and not force:
         raise FileExistsError(f"{new_path} already exists (use --force to replace it)")
     projectfile.save(convert_old(data, old_path.parent), new_path)

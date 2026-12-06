@@ -79,3 +79,32 @@ def test_real_projects_convert(tmp_path):
         if not projectfile.is_old_format(data):
             continue
         convert_old(data, path.parent).validate()
+
+
+def _caps(tmp_path, **extra):
+    return convert_old({"version": 1, **extra}, tmp_path).captions
+
+
+def test_caption_auto_derived_like_cpp(tmp_path):
+    c = _caps(tmp_path, captionY=0.68)  # captionX defaults to 0.458: never "unmoved"
+    assert c.auto is False and (c.x, c.y) == (pytest.approx(0.458, abs=1e-3), 0.68)
+    c = _caps(tmp_path, captionX=0.5, captionY=0.68, platform="facebook")
+    assert c.auto is True
+    assert (c.x, c.y) == (pytest.approx((65 + 960) / 2 / 1080), pytest.approx((1250 - 190) / 1920))
+    c = _caps(tmp_path, captionAuto=True, captionX=0.1, captionY=0.1, platform="tiktok")
+    assert c.auto is True
+    assert (c.x, c.y) == (pytest.approx((40 + 930) / 2 / 1080), pytest.approx((1440 - 190) / 1920))
+    c = _caps(tmp_path, captionAuto=False, captionX=0.1, captionY=0.2)
+    assert (c.auto, c.x, c.y) == (False, 0.1, 0.2)
+
+
+def test_import_file_never_overwrites_old(tmp_path):
+    old = tmp_path / "my.reel"
+    old.write_text(json.dumps(OLD))
+    before = old.read_text()
+    link = tmp_path / "link.reel"
+    link.symlink_to(old)
+    for target in (old, link):
+        with pytest.raises(ValueError):
+            import_file(old, target, force=True)
+    assert old.read_text() == before
