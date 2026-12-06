@@ -297,3 +297,48 @@ def test_real_whisper_runs(ws, media):
     s = load_settings(ws).model_copy(update={"whisper_model": model})
     sidecar = words.transcribe_media(ws, "landscape.mp4", s)
     assert isinstance(json.loads(sidecar.read_text())["words"], list)  # a sine tone: words may be empty
+
+
+# ── fix round 1 ──
+
+def test_media_list_skips_links_that_leave_media(ws, client, tmp_path):
+    outside = tmp_path / "elsewhere.mp4"
+    outside.write_bytes(b"x")
+    (ws / "media/link.mp4").symlink_to(outside)
+    status, data = client.get("/api/media")
+    assert status == 200
+    assert {f["rel"] for f in data["files"]} == {"landscape.mp4", "portrait.mp4", "photo.png"}
+
+
+def test_contractions_are_one_word():
+    data = {"transcription": [
+        {"offsets": {"from": 0, "to": 200}, "text": " I"},
+        {"offsets": {"from": 200, "to": 400}, "text": " don"},
+        {"offsets": {"from": 400, "to": 500}, "text": "'t"},
+        {"offsets": {"from": 500, "to": 700}, "text": " know"}]}
+    assert [w["text"] for w in words.parse_whisper_json(data)] == ["I", "don't", "know"]
+
+
+def test_missing_tool_vs_other_os_errors(ws):
+    def missing(cmd, **kw):
+        raise FileNotFoundError(2, "No such file", "ffmpeg")
+
+    def broken(cmd, **kw):
+        raise PermissionError(13, "Permission denied")
+
+    with pytest.raises(words.TranscribeError, match="ffmpeg is not installed"):
+        words.transcribe_media(ws, "landscape.mp4", load_settings(ws), run=missing)
+    with pytest.raises(words.TranscribeError, match="Permission denied") as e:
+        words.transcribe_media(ws, "landscape.mp4", load_settings(ws), run=broken)
+    assert "install" not in str(e.value)
+
+
+def test_transcribe_reel_with_a_link_outside_media(ws, tmp_path, media):
+    outside = tmp_path / "out.mp4"
+    shutil.copy(media["landscape"], outside)
+    (ws / "media/link.mp4").symlink_to(outside)
+    folder = ws / "reels/demo"
+    folder.mkdir(parents=True)
+    (folder / "spec.json").write_text(json.dumps({"title": "Demo", "clips": [{"file": "link.mp4", "end": 2.0}]}))
+    with pytest.raises(ValueError, match="not inside media"):  # refused while converting the reel
+        words.transcribe_reel(ws, "demo", load_settings(ws), run=FakeRun())

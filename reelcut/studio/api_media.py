@@ -27,7 +27,7 @@ def media_files(root: Path) -> list[Path]:
     out = []
     for p in sorted(base.rglob("*")):
         rel = p.relative_to(base)
-        if p.is_file() and not any(part.startswith(".") for part in rel.parts) and not p.name.endswith(SIDECARS):
+        if p.is_file() and (root / "media").resolve() in p.resolve().parents and not any(part.startswith(".") for part in rel.parts) and not p.name.endswith(SIDECARS):
             out.append(p)
     return out
 

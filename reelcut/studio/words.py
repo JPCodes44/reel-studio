@@ -58,13 +58,15 @@ def parse_whisper_json(data: dict[str, Any]) -> list[dict[str, Any]]:
     """whisper-cli -ml 1 -sow -oj gives one segment per word; offsets are milliseconds."""
     out: list[dict[str, Any]] = []
     for seg in data.get("transcription", []):
-        text = str(seg.get("text", "")).strip()
+        raw = str(seg.get("text", ""))
+        text = raw.strip()
         if not text or _NOISE.fullmatch(text):
             continue
         offsets = seg.get("offsets") or {}
         start = float(offsets.get("from", 0)) / 1000
         end = max(float(offsets.get("to", 0)) / 1000, start)
-        if _PUNCT.fullmatch(text) and out:  # punctuation token: glue it onto the word before
+        # punctuation, or a word piece with no leading space ("don" + "'t"): glue it onto the word before
+        if out and (_PUNCT.fullmatch(text) or text[0] in "'\u2019" or not raw.startswith(" ")):
             out[-1]["text"] += text
             out[-1]["end"] = round(max(out[-1]["end"], end), 3)
             continue
@@ -93,8 +95,11 @@ def transcribe_file(path: Path, model: str | None, language: str = "auto", *, ru
             return parse_whisper_json(json.loads(out.read_text(encoding="utf-8", errors="replace")))
     except subprocess.TimeoutExpired:
         raise TranscribeError(f"Transcribing {path.name} took too long and was stopped") from None
+    except FileNotFoundError as e:
+        tool = e.filename or "ffmpeg or whisper-cli"
+        raise TranscribeError(f"Couldn't run the transcription: {tool} is not installed (whisper-cpp provides whisper-cli)") from None
     except OSError as e:
-        raise TranscribeError(f"Couldn't run the transcription ({e}); install whisper-cpp") from None
+        raise TranscribeError(f"Couldn't run the transcription: {e}") from None
 
 
 def _audio_file(root: Path, rel: str, probe: Probe) -> tuple[Path, float]:
@@ -155,7 +160,11 @@ def transcribe_reel(root: Path, slug: str, settings: Settings, *, run: Runner = 
     for n, path in enumerate(audible):
         side = words_sidecar(Path(path))
         if force or not side.is_file():
-            transcribe_media(root, media_rel(root, Path(path)), settings, run=run, probe=probe)
+            try:
+                rel = media_rel(root, Path(path))
+            except ValueError:
+                raise TranscribeError(f"{Path(path).name} is not inside media/: copy it there (links to outside files don't count)") from None
+            transcribe_media(root, rel, settings, run=run, probe=probe)
         sidecars[path] = load_sidecar_words(side)
         if progress:
             progress((n + 1) / (len(audible) + 1))
