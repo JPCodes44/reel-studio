@@ -21,6 +21,7 @@ from .core import constants as C
 from .core import timeline
 from .core.model import Project
 from .core.render import graph
+from .core.render.fisheye import FisheyeError
 from .core.render.fonts import FontError
 from .core.render.prepare import prepare
 from .media import MediaError, probe
@@ -184,7 +185,7 @@ def export(project: Project, output, *, accent: str = C.DEFAULT_ACCENT, masks: d
                         return ExportResult(output, encoder, total, warnings)
                 else:
                     failures.append(f"{encoder}: {_tail(errors)}")
-    except (OSError, FontError) as e:
+    except (OSError, FontError, FisheyeError) as e:
         raise ExportError(f"Export failed: {e}") from None
     finally:
         if part is not None:
@@ -210,7 +211,7 @@ def render_frame(project: Project, time: float, width: int = 540, *, accent: str
     with tempfile.TemporaryDirectory(prefix="reelcut-frame-") as work:
         try:
             assets = prepare(render, work, accent, usable)
-        except (OSError, FontError) as e:
+        except (OSError, FontError, FisheyeError) as e:
             raise ExportError(f"Rendering the frame failed: {e}") from None
         ok, errors = run_ffmpeg(graph.frame_args(render, assets, time, "frame.png", width), work, timeout=120)
         png = Path(work) / "frame.png"

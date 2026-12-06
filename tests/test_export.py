@@ -265,6 +265,16 @@ def test_unrelated_part_named_file_survives_an_export(monkeypatch, tmp_path):
     assert [f.name for f in tmp_path.glob("*.part.mp4")] == ["x.mp4.part.mp4"]
 
 
+def test_oversize_fisheye_text_is_an_export_error(monkeypatch, tmp_path):
+    p = fake_ffmpeg(monkeypatch, tmp_path, "exit 1\n")
+    p.texts.append(Text(text=" ".join(["WORD"] * 16), style="fisheye", size=200, start=0.0, end=1.0))
+    with pytest.raises(ExportError, match="too large"):
+        export(p, tmp_path / "x.mp4", encoders=("libx264",))
+    with pytest.raises(ExportError, match="too large"):
+        render_frame(p, 0.5)
+    assert not list(tmp_path.glob("*.part*"))
+
+
 @pytest.mark.slow
 def test_rotated_phone_video_is_not_stretched(media):
     # The rotated file must frame exactly like the same picture already turned upright by plain ffmpeg.

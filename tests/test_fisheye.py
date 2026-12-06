@@ -1,6 +1,9 @@
 import math
+import subprocess
+import sys
 
 import numpy as np
+import pytest
 
 from reelcut.core.model import Text
 from reelcut.core.render import fisheye
@@ -135,6 +138,29 @@ def test_letter_spacing_widens_the_text():
     assert (loose[2] - loose[0]) > (tight[2] - tight[0]) + 80
 
 
-def test_oversize_text_returns_a_transparent_frame():
-    img = fisheye.render(Text(text="WWWW WWWW WWWW WWWW", style="fisheye", size=1000))
-    assert img.size == (1080, 1920) and alpha(img).max() == 0
+def test_oversize_text_raises_instead_of_vanishing():
+    with pytest.raises(fisheye.FisheyeError, match="too large"):
+        fisheye.render(Text(text="WWWW WWWW WWWW WWWW", style="fisheye", size=1000))
+    with pytest.raises(fisheye.FisheyeError):
+        fisheye.render(Text(text=" ".join(["WORD"] * 16), style="fisheye", size=200))
+
+
+def test_large_text_bends_in_bounded_memory():
+    # Size 200, 12 words peaked at 4.1 GB (tracemalloc) / 4.3 GB RSS before; now about 80 MB / 380 MB.
+    # In a fresh process so ru_maxrss belongs to this render alone.
+    code = """
+import resource, tracemalloc
+import numpy as np
+from reelcut.core.model import Text
+from reelcut.core.render import fisheye
+tracemalloc.start()
+img = fisheye.render(Text(text=" ".join(["WORD"] * 12), style="fisheye", size=200))
+print(tracemalloc.get_traced_memory()[1], resource.getrusage(resource.RUSAGE_SELF).ru_maxrss * 1024,
+      int(np.asarray(img)[..., 3].max()))
+"""
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True, timeout=60)
+    traced, rss, opaque = map(int, out.stdout.split())
+    assert opaque == 255
+    assert traced < 200e6
+    assert rss < 500e6
+
