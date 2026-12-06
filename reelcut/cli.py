@@ -18,6 +18,7 @@ from .core.render.fonts import FontError
 from .core.model import Project, ValidationError
 from .export import ExportError, export, export_photos, render_frame
 from .media import MediaError, clip_from_file, probe
+from .studio import commands as studio
 
 
 class _ArgError(Exception):
@@ -56,10 +57,11 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--version", action="store_true", help="print the version and exit")
     sub = parser.add_subparsers(dest="command", parser_class=_Parser)
 
-    p = sub.add_parser("new", help="make a project from media files")
-    p.add_argument("project")
-    p.add_argument("clips", nargs="+")
-    p.add_argument("--force", action="store_true", help="replace an existing project")
+    p = sub.add_parser("new", help="make a project from media files, or a Reel Studio reel when only a name is given")
+    p.add_argument("project", help="a .reel path, or a reel name (slug) when no media files follow")
+    p.add_argument("clips", nargs="*")
+    p.add_argument("--force", action="store_true", help="replace an existing project or reel")
+    p.add_argument("--platform", choices=C.PLATFORMS, default="instagram", help="for a new Reel Studio reel")
 
     p = sub.add_parser("export", help="render a project to an MP4 without the window")
     p.add_argument("project")
@@ -68,10 +70,10 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--accent", default=C.DEFAULT_ACCENT, help="caption highlight color")
     p.add_argument("--cpu", action="store_true", help="encode with libx264 only")
 
-    p = sub.add_parser("frame", help="render one frame to a PNG")
+    p = sub.add_parser("frame", help="render one frame to a PNG (a reel name and no output: reels/<slug>/out/)")
     p.add_argument("project")
     p.add_argument("seconds", type=_seconds)
-    p.add_argument("output")
+    p.add_argument("output", nargs="?")
     p.add_argument("--width", type=_width, default=540)
 
     p = sub.add_parser("photos", help="export one 1080x1920 JPG per clip (TikTok photo posts)")
@@ -85,6 +87,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("probe", help="show what a media file holds")
     p.add_argument("file")
+    studio.add_parsers(sub)
     return parser
 
 
@@ -96,6 +99,8 @@ def _fail(message: str, as_json: bool = False) -> int:
 
 
 def _new(args) -> int:
+    if not args.clips:
+        return studio.new_slug(args)
     if Path(args.project).exists() and not args.force:
         raise FileExistsError(f"{args.project} already exists (use --force to replace it)")
     history = History(Project())
@@ -120,6 +125,8 @@ def _export(args) -> int:
 
 
 def _frame(args) -> int:
+    if args.output is None:
+        return studio.frame_slug(args)
     png = render_frame(projectfile.load(args.project), args.seconds, args.width)
     Path(args.output).write_bytes(png)
     return 0
@@ -141,7 +148,8 @@ def _probe(args) -> int:
     return 0
 
 
-COMMANDS = {"new": _new, "export": _export, "frame": _frame, "photos": _photos, "import": _import, "probe": _probe}
+COMMANDS = {"new": _new, "export": _export, "frame": _frame, "photos": _photos, "import": _import, "probe": _probe,
+            **studio.COMMANDS}
 
 
 def main(argv: list[str] | None = None) -> int:
