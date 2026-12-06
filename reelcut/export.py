@@ -27,6 +27,7 @@ from .media import MediaError, probe
 
 
 FFMPEG = "ffmpeg"
+STALL_SECONDS = 60  # an export whose out_time hasn't moved this long is stuck
 
 
 class ExportError(RuntimeError):
@@ -76,43 +77,54 @@ def run_ffmpeg(args: list[str], cwd, expected: float = 0.0, progress: Callable[[
                timeout: float | None = None) -> tuple[bool, str]:
     """Runs ffmpeg, reporting progress from -progress pipe:1. Returns (ok, stderr tail).
 
+    When `expected` is set, ffmpeg is also stopped if its out_time hasn't moved for STALL_SECONDS.
     The callback runs on the calling thread. Whatever happens, no ffmpeg is left running."""
     limit = max(120.0, expected * 30.0) if timeout is None else timeout
-    deadline = clock.monotonic() + limit
+    stall = STALL_SECONDS if expected > 0 else None
+    start = clock.monotonic()
+    deadline = start + limit
     proc = subprocess.Popen([FFMPEG, *args], cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                             encoding="utf-8", errors="replace", bufsize=1)
-    ticks: queue.Queue[float] = queue.Queue()
-    tail: deque[str] = deque(maxlen=60)
-
-    def read_progress():
-        for line in proc.stdout:
-            if line.startswith("out_time_us=") and expected > 0:
-                try:
-                    ticks.put(min(max(int(line.split("=", 1)[1]) / 1e6 / expected, 0.0), 1.0))
-                except ValueError:
-                    pass
-
-    def read_errors():
-        for line in proc.stderr:
-            tail.append(line)
-
-    threads = [threading.Thread(target=f, daemon=True) for f in (read_progress, read_errors)]
-    for th in threads:
-        th.start()
-    killed = False
+    killed = ""
+    threads: list[threading.Thread] = []
     try:
+        ticks: queue.Queue[float] = queue.Queue()
+        tail: deque[str] = deque(maxlen=60)
+        moved = {"time": -1, "at": start}  # furthest out_time seen, and when it last moved
+
+        def read_progress():
+            for line in proc.stdout:
+                if line.startswith("out_time_us=") and expected > 0:
+                    try:
+                        us = int(line.split("=", 1)[1])
+                    except ValueError:
+                        continue
+                    if us > moved["time"]:
+                        moved["time"], moved["at"] = us, clock.monotonic()
+                    ticks.put(min(max(us / 1e6 / expected, 0.0), 1.0))
+
+        def read_errors():
+            for line in proc.stderr:
+                tail.append(line)
+
+        for f in (read_progress, read_errors):
+            threads.append(threading.Thread(target=f, daemon=True))
+            threads[-1].start()
         while True:
             try:
                 value = ticks.get(timeout=0.1)
+            except queue.Empty:
+                if proc.poll() is not None:
+                    break
+            else:
                 if progress:
                     progress(value)
-                continue
-            except queue.Empty:
-                pass
-            if proc.poll() is not None:
+            now = clock.monotonic()
+            if now > deadline:
+                killed = "\nffmpeg took too long and was stopped."
                 break
-            if clock.monotonic() > deadline:
-                killed = True
+            if stall is not None and now - moved["at"] > stall:
+                killed = f"\nffmpeg made no progress for {stall:g} s and was stopped."
                 break
     finally:
         if proc.poll() is None:
@@ -125,32 +137,29 @@ def run_ffmpeg(args: list[str], cwd, expected: float = 0.0, progress: Callable[[
                 stream.close()
             except OSError:
                 pass
-    text = "".join(tail) + ("\nffmpeg took too long and was stopped." if killed else "")
-    return proc.returncode == 0 and not killed, text
+    return proc.returncode == 0 and not killed, "".join(tail) + killed
 
 
 def export(project: Project, output, *, accent: str = C.DEFAULT_ACCENT, masks: dict[str, str] | None = None,
            encoders: tuple[str, ...] = ("h264_nvenc", "libx264"), progress: Callable[[float], None] | None = None,
            timeout: float | None = None) -> ExportResult:
+    """`timeout` is each encoder's own budget (default 30x the reel, at least 120 s)."""
     _check(project)
     render, usable, warnings = _usable_masks(project, masks or {})
     total = timeline.duration(render)
     output = os.path.abspath(output)
-    part = output + ".part.mp4"  # same folder, so the final os.replace is atomic
-    deadline = clock.monotonic() + (max(120.0, total * 30.0) if timeout is None else timeout)
+    budget = max(120.0, total * 30.0) if timeout is None else timeout
     failures: list[str] = []
+    part = output + ".part.mp4"  # same folder, so the final os.replace is atomic
     try:
         Path(output).parent.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(prefix="reelcut-export-") as work:
             assets = prepare(render, work, accent, usable, part)
             # Not every NVIDIA setup can encode (drivers, sessions in use); the CPU always can.
+            # Each encoder gets its own budget, so a hung NVENC can't eat the fallback's time.
             for encoder in encoders:
-                remaining = deadline - clock.monotonic()
-                if remaining <= 0:
-                    failures.append(f"{encoder}: no time left")
-                    break
                 assets.encoder = encoder
-                ok, errors = run_ffmpeg(graph.export_args(render, assets), work, total, progress, remaining)
+                ok, errors = run_ffmpeg(graph.export_args(render, assets), work, total, progress, budget)
                 if ok:
                     try:
                         _verify(part, total)

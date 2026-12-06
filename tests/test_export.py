@@ -200,6 +200,51 @@ def test_non_utf8_stderr_does_not_hang(monkeypatch, tmp_path):
         export(p, tmp_path / "x.mp4", encoders=("libx264",), timeout=20)
 
 
+def two_encoders(monkeypatch, tmp_path, pidfile):
+    """NVENC hangs silently; libx264 writes the output. _verify is skipped: the fake writes no real video."""
+    monkeypatch.setattr("reelcut.export._verify", lambda path, total: None)
+    return fake_ffmpeg(monkeypatch, tmp_path, f"""case "$*" in *h264_nvenc*) echo $$ > {pidfile}; exec sleep 30;; esac
+for a; do last="$a"; done
+echo video > "$last"
+""")
+
+
+def test_stalled_first_encoder_is_killed_and_the_fallback_still_runs(monkeypatch, tmp_path):
+    import time
+    pidfile = tmp_path / "pid"
+    p = two_encoders(monkeypatch, tmp_path, pidfile)
+    monkeypatch.setattr("reelcut.export.STALL_SECONDS", 0.5)
+    t0 = time.monotonic()
+    result = export(p, tmp_path / "x.mp4", timeout=20)
+    assert time.monotonic() - t0 < 5
+    assert result.encoder == "libx264" and result.warnings == ["h264_nvenc failed, used libx264 instead"]
+    assert (tmp_path / "x.mp4").read_text() == "video\n"
+    assert pid_gone(pidfile)
+
+
+def test_each_encoder_gets_its_own_budget(monkeypatch, tmp_path):
+    # With one shared deadline the hung NVENC used up all the time and libx264 never ran.
+    pidfile = tmp_path / "pid"
+    p = two_encoders(monkeypatch, tmp_path, pidfile)
+    result = export(p, tmp_path / "x.mp4", timeout=1.0)
+    assert result.encoder == "libx264"
+    assert pid_gone(pidfile)
+
+
+def test_frozen_out_time_is_killed_as_stalled(monkeypatch, tmp_path):
+    import time
+    pidfile = tmp_path / "pid"
+    p = fake_ffmpeg(monkeypatch, tmp_path, f"""echo $$ > {pidfile}
+while true; do echo out_time_us=500000; echo progress=continue; sleep 0.05; done
+""")
+    monkeypatch.setattr("reelcut.export.STALL_SECONDS", 0.5)
+    t0 = time.monotonic()
+    with pytest.raises(ExportError, match="no progress"):
+        export(p, tmp_path / "x.mp4", encoders=("libx264",), timeout=20)
+    assert time.monotonic() - t0 < 5
+    assert pid_gone(pidfile)
+
+
 @pytest.mark.slow
 def test_rotated_phone_video_is_not_stretched(media):
     # The rotated file must frame exactly like the same picture already turned upright by plain ffmpeg.
