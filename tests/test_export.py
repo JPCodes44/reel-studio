@@ -1,4 +1,5 @@
 import io
+import os
 import subprocess
 
 import numpy as np
@@ -173,6 +174,7 @@ def test_raising_callback_leaves_no_process(monkeypatch, tmp_path):
     with pytest.raises(KeyError):
         export(p, tmp_path / "x.mp4", progress=boom, timeout=20)
     assert pid_gone(pidfile)
+    assert not list(tmp_path.glob("*.part*"))  # pathlib globs match dot files too
 
 
 def test_failed_export_keeps_existing_output(monkeypatch, tmp_path):
@@ -243,6 +245,24 @@ while true; do echo out_time_us=500000; echo progress=continue; sleep 0.05; done
         export(p, tmp_path / "x.mp4", encoders=("libx264",), timeout=20)
     assert time.monotonic() - t0 < 5
     assert pid_gone(pidfile)
+
+
+def test_part_files_are_unique_per_export(tmp_path):
+    from reelcut.export import _part_path
+    out = str(tmp_path / "x.mp4")
+    a, b = _part_path(out), _part_path(out)
+    assert a != b and os.path.dirname(a) == str(tmp_path) and a.endswith(".part.mp4")
+
+
+def test_unrelated_part_named_file_survives_an_export(monkeypatch, tmp_path):
+    monkeypatch.setattr("reelcut.export._verify", lambda path, total: None)
+    p = fake_ffmpeg(monkeypatch, tmp_path, 'for a; do last="$a"; done\necho video > "$last"\n')
+    bystander = tmp_path / "x.mp4.part.mp4"
+    bystander.write_bytes(b"someone else's file")
+    export(p, tmp_path / "x.mp4", encoders=("libx264",))
+    assert bystander.read_bytes() == b"someone else's file"
+    assert (tmp_path / "x.mp4").read_text() == "video\n"
+    assert [f.name for f in tmp_path.glob("*.part.mp4")] == ["x.mp4.part.mp4"]
 
 
 @pytest.mark.slow

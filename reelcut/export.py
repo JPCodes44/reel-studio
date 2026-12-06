@@ -140,6 +140,14 @@ def run_ffmpeg(args: list[str], cwd, expected: float = 0.0, progress: Callable[[
     return proc.returncode == 0 and not killed, "".join(tail) + killed
 
 
+def _part_path(output: str) -> str:
+    """A fresh, unique temporary file next to `output`, so the final os.replace is atomic."""
+    folder, name = os.path.split(output)
+    fd, part = tempfile.mkstemp(dir=folder, prefix=f".{name}.", suffix=".part.mp4")
+    os.close(fd)
+    return part
+
+
 def export(project: Project, output, *, accent: str = C.DEFAULT_ACCENT, masks: dict[str, str] | None = None,
            encoders: tuple[str, ...] = ("h264_nvenc", "libx264"), progress: Callable[[float], None] | None = None,
            timeout: float | None = None) -> ExportResult:
@@ -150,9 +158,10 @@ def export(project: Project, output, *, accent: str = C.DEFAULT_ACCENT, masks: d
     output = os.path.abspath(output)
     budget = max(120.0, total * 30.0) if timeout is None else timeout
     failures: list[str] = []
-    part = output + ".part.mp4"  # same folder, so the final os.replace is atomic
+    part = None
     try:
         Path(output).parent.mkdir(parents=True, exist_ok=True)
+        part = _part_path(output)
         with tempfile.TemporaryDirectory(prefix="reelcut-export-") as work:
             assets = prepare(render, work, accent, usable, part)
             # Not every NVIDIA setup can encode (drivers, sessions in use); the CPU always can.
@@ -167,6 +176,7 @@ def export(project: Project, output, *, accent: str = C.DEFAULT_ACCENT, masks: d
                         failures.append(f"{encoder}: {e}")
                     else:
                         os.replace(part, output)
+                        part = None
                         if progress:
                             progress(1.0)
                         if failures:
@@ -174,11 +184,11 @@ def export(project: Project, output, *, accent: str = C.DEFAULT_ACCENT, masks: d
                         return ExportResult(output, encoder, total, warnings)
                 else:
                     failures.append(f"{encoder}: {_tail(errors)}")
-                Path(part).unlink(missing_ok=True)
     except (OSError, FontError) as e:
         raise ExportError(f"Export failed: {e}") from None
     finally:
-        Path(part).unlink(missing_ok=True)
+        if part is not None:
+            Path(part).unlink(missing_ok=True)
     raise ExportError("Export failed:\n" + "\n".join(failures))
 
 
