@@ -45,3 +45,22 @@ def media(tmp_path_factory) -> dict[str, str]:
     _ffmpeg("-i", str(files["rotated"]), "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "copy",
             str(files["upright"]))
     return {k: str(v) for k, v in files.items()}
+
+
+@pytest.fixture(autouse=True)
+def _isolated_studio(tmp_path, monkeypatch):
+    """Every test gets its own Reel Studio workspace and no network: nothing touches ~/ReelStudio or posts live."""
+    monkeypatch.setenv("REELCUT_HOME", str(tmp_path / "studio-home"))
+
+    def no_network(*args, **kwargs):
+        raise AssertionError("tests must not use the network")
+
+    monkeypatch.setattr("urllib.request.urlopen", no_network)
+
+
+@pytest.fixture
+def studio():
+    """The test's workspace, with its folders made."""
+    from reelcut.studio import workspace
+
+    return workspace.ensure()
