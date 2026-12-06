@@ -69,3 +69,23 @@ def test_a_job_past_its_time_limit_is_marked_timed_out(tmp_path, monkeypatch):
 
 def test_unknown_job(tmp_path):
     assert Jobs(tmp_path).get("nope") is None
+
+
+def test_timed_out_job_still_blocks_a_duplicate_until_its_worker_ends(tmp_path, monkeypatch):
+    monkeypatch.setattr(jobs_mod, "GRACE_S", 0)
+    jobs = Jobs(tmp_path / "logs")
+    gate = threading.Event()
+    job = jobs.start("render", "x", lambda job: gate.wait(5) and {"ok": True}, timeout=0.05)
+    time.sleep(0.1)
+    assert jobs.get(job.id).status == "timed out"
+    with pytest.raises(ValueError, match="already running"):
+        jobs.start("render", "x", lambda job: {"ok": True}, 10)
+    gate.set()
+    time.sleep(0.2)
+    wait(jobs.start("render", "x", lambda job: {"ok": True}, 10), jobs)
+
+
+def test_non_dict_result_fails_the_job(tmp_path):
+    jobs = Jobs(tmp_path / "logs")
+    job = wait(jobs.start("render", "n", lambda job: "oops", 10), jobs)
+    assert job.status == "failed"

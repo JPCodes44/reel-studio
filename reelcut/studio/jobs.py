@@ -52,39 +52,63 @@ class Jobs:
         self.keep = keep
         self._jobs: dict[str, Job] = {}
         self._lock = threading.Lock()
+        self._live: set[tuple[str, str]] = set()
 
     def start(self, kind: str, key: str, work: Callable[[Job], dict[str, Any] | None], timeout: float) -> Job:
         with self._lock:
             self._expire()
-            for j in self._jobs.values():
-                if j.status == "running" and (j.kind, j.key) == (kind, key):
-                    raise ValueError(f"{kind} for {key} is already running")
+            if (kind, key) in self._live:  # a timed-out job's worker may still be running
+                raise ValueError(f"{kind} for {key} is already running")
             job_id = secrets.token_hex(6)
             job = Job(job_id, kind, key, float(timeout), self.log_dir / f"{job_id}.log")
             self._jobs[job_id] = job
+            self._live.add((kind, key))
             self._trim()
-        threading.Thread(target=self._run, args=(job, work), daemon=True, name=f"job-{kind}-{job_id}").start()
+        try:
+            threading.Thread(target=self._run, args=(job, work), daemon=True, name=f"job-{kind}-{job_id}").start()
+        except BaseException:
+            with self._lock:
+                self._live.discard((kind, key))
+            raise
         return job
 
-    def _run(self, job: Job, work: Callable[[Job], dict[str, Any] | None]) -> None:
-        job.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')} {job.kind} {job.key}: started")
+    def _log(self, job: Job, line: str) -> None:
         try:
-            result = work(job) or {"ok": True}
-        except Exception as e:  # a job must never take the server down; the log keeps the traceback
-            job.write(traceback.format_exc())
-            result = {"ok": False, "errors": [str(e) or type(e).__name__]}
-        with self._lock:
-            if job.status != "running":
-                job.write("finished after it was given up on; result ignored")
-                return
-            ok = bool(result.get("ok", True))
-            job.result = result
-            job.status = "done" if ok else "failed"
-            job.message = str(result.get("message", "")) if ok else "; ".join(map(str, result.get("errors", [])))
-            if ok:
-                job.progress = 1.0
-            job.finished = time.time()
-        job.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')} {job.status} {job.message}".rstrip())
+            job.write(line)
+        except OSError:
+            pass  # an unwritable log must not leave the job stuck or kill the worker
+
+    def _run(self, job: Job, work: Callable[[Job], dict[str, Any] | None]) -> None:
+        try:
+            self._log(job, f"{time.strftime('%Y-%m-%d %H:%M:%S')} {job.kind} {job.key}: started")
+            try:
+                result = work(job)
+                if result is None:
+                    result = {"ok": True}
+                if not isinstance(result, dict):
+                    raise TypeError(f"job returned {type(result).__name__}, expected a dict")
+            except Exception as e:  # a job must never take the server down; the log keeps the traceback
+                self._log(job, traceback.format_exc())
+                result = {"ok": False, "errors": [str(e) or type(e).__name__]}
+            with self._lock:
+                if job.status != "running":
+                    late = True
+                else:
+                    late = False
+                    ok = bool(result.get("ok", True))
+                    job.result = result
+                    job.message = str(result.get("message", "")) if ok else "; ".join(map(str, result.get("errors", [])))
+                    if ok:
+                        job.progress = 1.0
+                    job.finished = time.time()
+                    job.status = "done" if ok else "failed"  # last, so readers never see a half-updated job
+            if late:
+                self._log(job, "finished after it was given up on; result ignored")
+            else:
+                self._log(job, f"{time.strftime('%Y-%m-%d %H:%M:%S')} {job.status} {job.message}".rstrip())
+        finally:
+            with self._lock:
+                self._live.discard((job.kind, job.key))
 
     def _expire(self) -> None:
         now = time.time()

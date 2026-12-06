@@ -209,6 +209,8 @@ def make_handler(app: App) -> type[BaseHTTPRequestHandler]:
                 return
             try:
                 length = int(self.headers.get("Content-Length") or 0)
+                if length < 0:
+                    raise ValueError("bad Content-Length")
                 if length > MAX_BODY:
                     raise ValueError("request too large")
                 body = json.loads(self.rfile.read(length) or b"{}")

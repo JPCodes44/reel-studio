@@ -154,3 +154,9 @@ def test_requests_count_as_activity(server):
 
 def test_app_command_defaults_to_port_8766():
     assert build_parser().parse_args(["app"]).port == 8766
+
+
+def test_negative_content_length_is_refused(server, monkeypatch):
+    monkeypatch.setitem(routes.POST, "/api/test-echo", lambda app, body: {"ok": True})
+    assert request(server, "POST", "/api/test-echo", "{}", headers={"X-RS": "1", "Content-Length": "-1"})[0] == 400
+    assert request(server, "POST", "/api/test-echo", "{}", headers={"X-RS": "1", "Content-Length": "abc"})[0] == 400
