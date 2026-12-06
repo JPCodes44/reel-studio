@@ -60,7 +60,7 @@ reelcut/
   cli.py           reelcut [open|export|import|daemon|mcp]
 ```
 
-Stack: PySide6, python-mpv, ffmpeg 9.1 (h264_nvenc on the RTX 5070), whisper-cli, Pillow with raqm,
+Stack: PySide6, python-mpv, ffmpeg 9.1 (h264_nvenc on the RTX 5070), libass, whisper-cli, Pillow, numpy,
 OpenCV (segmentation), httpx, yt-dlp, SQLite, the official `mcp` SDK, pytest and pytest-qt.
 
 State: projects are `.reel` files next to the media. App state is in `~/.local/state/reelcut-py/`
@@ -144,9 +144,11 @@ There is one render path for preview, still frames and export.
 - Look: grade + filter + LUT through `lut3d` (tetrahedral), exposure/contrast/saturation/temperature.
 - Effects: one filter chain per kind, switched on with `enable`.
 - Body effects: a mask video per clip from the segmentation job (cached by content hash), composited in.
-- Text and captions: a Python rasterizer (Pillow + raqm) renders transparent PNGs, including outline,
-  shadow, spacing, thickness and fisheye bulge. Entrance animations are overlay expressions. Captions
-  are one image per word state.
+- Text and captions: one generated ASS subtitle file drawn by libass (`ass` filter). It holds the four
+  caption styles and plain text with font, bold, italic, outline, shadow, spacing, thickness, box,
+  alignment and the fade/pop/slide entrances. Fisheye text, which ASS can't bend, is rendered by a
+  Python rasterizer (Pillow + numpy) as a transparent PNG and overlaid with alpha fades. Preview
+  uses the same graph, so preview and export still share one render path.
 - Audio: clip and overlay audio, music with `sidechaincompress` ducking, `loudnorm` I=-14 TP=-1.5
   LRA=11, resampled to 48 kHz.
 - Output: 1080×1920 at the project fps, h264_nvenc (falling back to libx264 if NVENC fails), AAC.
