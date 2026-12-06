@@ -121,6 +121,11 @@ class Jobs:
         for j in done[: max(0, len(self._jobs) - self.keep)]:
             del self._jobs[j.id]
 
+    def running(self) -> bool:
+        """True while any job's worker is still going (a timed-out one counts until it really ends)."""
+        with self._lock:
+            return bool(self._live)
+
     def get(self, job_id: str) -> Job | None:
         with self._lock:
             self._expire()

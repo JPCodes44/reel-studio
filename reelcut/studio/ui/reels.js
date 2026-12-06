@@ -210,6 +210,7 @@
   async function save(input) {
     let value = input.value;
     if (input.type === "number") {
+      if (String(value).trim() === "") { toast("Enter a number (nothing was changed)", true); await refresh(true); return; }
       value = Number(value);
       if (!Number.isFinite(value)) { toast("That isn't a number", true); return; }
     }

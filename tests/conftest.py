@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import subprocess
+import urllib.parse
+import urllib.request
 from pathlib import Path
 
 import pytest
@@ -56,6 +58,16 @@ def _isolated_studio(tmp_path, monkeypatch):
         raise AssertionError("tests must not use the network")
 
     monkeypatch.setattr("urllib.request.urlopen", no_network)
+
+    real_open = urllib.request.OpenerDirector.open
+
+    def loopback_only(self, fullurl, *args, **kwargs):  # openers bypass urlopen, so guard them too
+        host = urllib.parse.urlsplit(fullurl if isinstance(fullurl, str) else fullurl.full_url).hostname
+        if host not in ("127.0.0.1", "localhost", "::1"):
+            raise AssertionError("tests must not use the network")
+        return real_open(self, fullurl, *args, **kwargs)
+
+    monkeypatch.setattr(urllib.request.OpenerDirector, "open", loopback_only)
 
 
 @pytest.fixture

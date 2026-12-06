@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import subprocess
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
@@ -51,6 +52,7 @@ def render_reel(root: Path, slug: str, *, draft: bool = False, progress: Callabl
                 export_fn: Callable[..., Any] | None = None) -> RenderResult:
     export_fn = export_fn or export
     folder = reel_dir(root, slug)
+    spec_ns = (folder / "spec.json").stat().st_mtime_ns  # the spec this render is built from, not the one at the end
     spec = load_spec(folder / "spec.json")
     issues = lint(spec, root, slug, probe=probe)
     errors = [str(i) for i in issues if i.level == "error"]
@@ -65,6 +67,10 @@ def render_reel(root: Path, slug: str, *, draft: bool = False, progress: Callabl
     except ExportError as e:
         return RenderResult(False, [str(e)], warnings)
     warnings += result.warnings
+    try:  # freshness is "video mtime >= spec mtime", so stamp the video with the spec it came from: a spec saved
+        os.utime(output, ns=(output.stat().st_atime_ns, spec_ns))  # during the render then reads as newer (stale)
+    except OSError:
+        pass
     poster = folder / "out/poster.jpg"
     if not draft or not poster.exists():
         problem = make_poster(output, poster)

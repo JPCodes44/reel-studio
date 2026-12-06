@@ -11,6 +11,7 @@ import importlib
 import json
 import re
 import subprocess
+import sys
 import threading
 import time
 import tomllib
@@ -102,10 +103,10 @@ def make_handler(app: App) -> type[BaseHTTPRequestHandler]:
             self._send(HTTPStatus.NOT_FOUND, b"not found", "text/plain")
 
         def _guard(self) -> bool:
-            app.last_seen = time.monotonic()
             if self.headers.get("Host") not in {f"127.0.0.1:{app.port}", f"localhost:{app.port}"}:
                 self._send(HTTPStatus.FORBIDDEN, b"forbidden host", "text/plain")
                 return False
+            app.last_seen = time.monotonic()  # only real requests keep the server alive
             return True
 
         def do_GET(self) -> None:
@@ -235,6 +236,11 @@ def make_server(root: Path, port: int) -> tuple[ThreadingHTTPServer, App]:
     return httpd, app
 
 
+def idle_too_long(app: App) -> bool:
+    """Quiet for 30 min with no job running (a render can outlive the window that started it)."""
+    return time.monotonic() - app.last_seen > IDLE_SHUTDOWN_S and not app.jobs.running()
+
+
 def serve(root: Path, port: int) -> None:
     workspace.ensure(root)
     from .context import ensure_agents_md
@@ -248,7 +254,7 @@ def serve(root: Path, port: int) -> None:
     def watchdog() -> None:
         while True:
             time.sleep(60)
-            if time.monotonic() - app.last_seen > IDLE_SHUTDOWN_S:
+            if idle_too_long(app):
                 httpd.shutdown()
                 return
 

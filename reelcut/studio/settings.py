@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import re
+import sys
+import urllib.parse
 from pathlib import Path
 from typing import Literal
 
@@ -21,6 +23,7 @@ WHISPER_CANDIDATES: tuple[str, ...] = (
     "~/.cache/whisper/ggml-base.en.bin",
     "/usr/share/whisper.cpp/models/ggml-base.en.bin",
 )
+_LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1"}
 _SLOT = re.compile(r"([01]\d|2[0-3]):[0-5]\d")
 
 
@@ -32,7 +35,7 @@ class Channel(BaseModel):
 
 
 class PostizSettings(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="ignore")  # a newer version's extra field must not break an older one
 
     base_url: str = "https://api.postiz.com/public/v1"
     api_key: str = ""
@@ -47,8 +50,17 @@ class PostizSettings(BaseModel):
     @classmethod
     def _url(cls, v: str) -> str:
         v = v.strip().rstrip("/")
-        if not v.startswith(("https://", "http://localhost", "http://127.0.0.1")):
-            raise ValueError("the Postiz URL must be https (or localhost for self-hosted)")
+        try:
+            parts = urllib.parse.urlsplit(v)
+            host, _ = parts.hostname, parts.port  # .port raises on a bad port
+        except ValueError:
+            raise ValueError("that isn't a valid Postiz URL") from None
+        if parts.username is not None or parts.password is not None or "@" in parts.netloc:
+            raise ValueError("the Postiz URL must not contain a user name or password")
+        if not host or parts.scheme not in ("http", "https"):
+            raise ValueError("the Postiz URL must start with https:// (or http://localhost for self-hosted)")
+        if parts.scheme == "http" and host not in _LOCAL_HOSTS:
+            raise ValueError("the Postiz URL must be https (http is only for localhost, self-hosted)")
         return v
 
 
@@ -89,7 +101,23 @@ def load_settings(root: Path) -> Settings:
     path = settings_path(root)
     if not path.exists():
         return Settings()
-    return Settings.model_validate_json(path.read_text(encoding="utf-8"))
+    try:
+        return Settings.model_validate_json(path.read_text(encoding="utf-8"))
+    except (ValueError, OSError) as e:  # pydantic's ValidationError is a ValueError; so is bad JSON / bad UTF-8
+        _keep_bad_copy(path, e)
+        return Settings()
+
+
+def _keep_bad_copy(path: Path, error: Exception) -> None:
+    """An unreadable settings.json must not take pages down: fall back to defaults, keep a .bad copy."""
+    bad = path.with_name(path.name + ".bad")
+    detail = str(error).strip().splitlines()
+    print(f"reelcut: settings.json is invalid, using defaults ({detail[0] if detail else error!r}"
+          f"{'; ' + detail[1] if len(detail) > 1 else ''}). A copy is kept in {bad.name}", file=sys.stderr)
+    try:
+        atomic_write(bad, path.read_text(encoding="utf-8", errors="replace"), mode=0o600)
+    except OSError:
+        pass
 
 
 def save_settings(root: Path, settings: Settings) -> None:

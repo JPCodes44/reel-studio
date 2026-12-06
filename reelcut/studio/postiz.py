@@ -36,8 +36,18 @@ class PostizError(ValueError):
         self.status = status  # HTTP status, None for network and parse errors
 
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """urllib would copy Authorization to the redirect target, even on another host or over http."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):  # type: ignore[no-untyped-def]
+        raise urllib.error.HTTPError(req.full_url, code, f"redirected to {newurl}", headers, fp)
+
+
+_OPENER = urllib.request.build_opener(_NoRedirect)
+
+
 def urlopen_transport(req: urllib.request.Request, timeout: float) -> bytes:
-    with urllib.request.urlopen(req, timeout=timeout) as r:
+    with _OPENER.open(req, timeout=timeout) as r:
         return r.read()
 
 
@@ -60,6 +70,9 @@ class Client:
         try:
             raw = transport(req, timeout)
         except urllib.error.HTTPError as e:
+            if 300 <= e.code < 400:
+                raise PostizError(f"Postiz redirected the request ({e.reason}); the key was not sent there. "
+                                  "Check the Postiz URL in Schedule → Settings", e.code) from None
             detail = e.read().decode(errors="replace")[:400]
             hint = HINTS.get(e.code)
             raise PostizError(f"Postiz {e.code}{' ' + hint if hint else ''}: {detail}", e.code) from None
