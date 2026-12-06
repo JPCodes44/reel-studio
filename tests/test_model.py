@@ -1,7 +1,10 @@
+import json
+
 import pytest
 
 from reelcut.core.model import (
-    Clip, Effect, Placement, Project, Text, Track, ValidationError, Word, from_dict, parse_color, to_dict,
+    Clip, Effect, Grade, Music, Placement, Post, Project, Text, Track, ValidationError, Wheel, Word,
+    from_dict, parse_color, to_dict,
 )
 
 
@@ -106,3 +109,64 @@ def test_parse_color():
 
 def test_clip_duration_uses_speed():
     assert Clip("/a.mp4", in_=1.0, out=5.0, speed=2.0).duration == 2.0
+
+
+def test_attribute_name_in_underscore_is_not_accepted_as_a_key():
+    data = to_dict(make_project())
+    item = data["tracks"][0]["items"][0]
+    item["in_"] = item.pop("in")
+    with pytest.raises(ValidationError, match="unknown field") as err:
+        from_dict(Project, data)
+    assert err.value.path.endswith("items[0].in_")
+
+
+BAD_FIELDS = [
+    ("clip.width", lambda p: setattr(p.clips[0], "width", "a"), "tracks[0].items[0].width"),
+    ("clip.height", lambda p: setattr(p.clips[0], "height", -1), "tracks[0].items[0].height"),
+    ("clip.source_duration", lambda p: setattr(p.clips[0], "source_duration", -5),
+     "tracks[0].items[0].source_duration"),
+    ("clip.audio", lambda p: setattr(p.clips[0], "audio", 1), "tracks[0].items[0].audio"),
+    ("clip.still", lambda p: setattr(p.clips[0], "still", "yes"), "tracks[0].items[0].still"),
+    ("music.path", lambda p: setattr(p.music, "path", 5), "music.path"),
+    ("look.lut", lambda p: setattr(p.look, "lut", 5), "look.lut"),
+    ("word.text", lambda p: setattr(p.captions.words[0], "text", 5), "captions.words[0].text"),
+]
+
+
+@pytest.mark.parametrize("label, poke, path", BAD_FIELDS, ids=[b[0] for b in BAD_FIELDS])
+def test_bad_field_values_are_rejected_with_their_path(label, poke, path):
+    p = make_project()
+    poke(p)
+    with pytest.raises(ValidationError) as err:
+        p.validate()
+    assert err.value.path == path
+
+
+def test_empty_id_is_rejected():
+    p = make_project()
+    p.texts[0].id = ""
+    with pytest.raises(ValidationError, match="non-empty") as err:
+        p.validate()
+    assert err.value.path == "texts[0]"
+
+
+def test_round_trip_through_json_with_every_kind_of_item():
+    p = make_project()
+    p.clips[0].grade = Grade(lift=Wheel(x=0.3, y=-0.2, master=0.1), saturation=1.2)
+    p.texts[0].fill = "#FF000080"
+    p.texts[0].outline = "#00FF00"
+    p.texts[0].shadow = "#0000FF"
+    p.texts[0].box = "#10203040"
+    p.post = Post(caption="Caption", hashtags="#a #b", platform="youtube",
+                  titles={"instagram": "Insta title", "youtube": "YT title"})
+    p.music = Music(path="/media/song.m4a", volume=0.5, offset=1.5)
+    overlay = Track(kind="overlay")
+    overlay.items.append(Clip("/media/b.mp4", out=2.0, source_duration=5.0,
+                              place=Placement(start=1.0, scale=0.5, x=0.2, y=0.3)))
+    p.tracks.append(overlay)
+    p.validate()
+
+    data = json.loads(json.dumps(to_dict(p)))
+    again = from_dict(Project, data)
+    assert to_dict(again) == data
+    again.validate()

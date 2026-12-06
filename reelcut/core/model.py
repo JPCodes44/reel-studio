@@ -145,6 +145,15 @@ class Clip:
     def validate(self, path: str) -> None:
         if not isinstance(self.path, str) or not self.path:
             raise ValidationError(f"{path}.path", "must not be empty")
+        for name in ("audio", "still"):
+            if not isinstance(getattr(self, name), bool):
+                raise ValidationError(f"{path}.{name}", "must be true or false")
+        for name in ("width", "height"):
+            value = getattr(self, name)
+            if isinstance(value, bool) or not isinstance(value, int):
+                raise ValidationError(f"{path}.{name}", "must be a whole number")
+            check_range(f"{path}.{name}", value, 0, 100000)
+        check_range(f"{path}.source_duration", self.source_duration, 0.0, C.MAX_START_SECONDS)
         check_range(f"{path}.in", self.in_, 0.0, C.MAX_START_SECONDS)
         check_range(f"{path}.out", self.out, 0.0, C.MAX_START_SECONDS)
         if self.out - self.in_ < C.MIN_CLIP_SECONDS - 1e-9:
@@ -153,8 +162,6 @@ class Clip:
         check_range(f"{path}.zoom", self.zoom, 1.0, 3.0)
         check_range(f"{path}.pan_x", self.pan_x, -1.0, 1.0)
         check_range(f"{path}.pan_y", self.pan_y, -1.0, 1.0)
-        if self.width < 0 or self.height < 0:
-            raise ValidationError(f"{path}.width", "width and height can't be negative")
         if self.still:
             if self.audio:
                 raise ValidationError(f"{path}.audio", "a photo has no sound")
@@ -295,6 +302,8 @@ class Word:
     end: float
 
     def validate(self, path: str) -> None:
+        if not isinstance(self.text, str):
+            raise ValidationError(f"{path}.text", "must be text")
         check_range(f"{path}.start", self.start, 0.0, C.MAX_START_SECONDS)
         check_range(f"{path}.end", self.end, self.start, C.MAX_START_SECONDS)
 
@@ -325,6 +334,8 @@ class Music:
     duck: bool = True
 
     def validate(self, path: str) -> None:
+        if self.path is not None and not isinstance(self.path, str):
+            raise ValidationError(f"{path}.path", "must be text or nothing")
         check_range(f"{path}.volume", self.volume, 0.0, 2.0)
         check_range(f"{path}.offset", self.offset, 0.0, C.MAX_START_SECONDS)
 
@@ -347,6 +358,8 @@ class Look:
     def validate(self, path: str) -> None:
         for name in ("exposure", "contrast", "saturation", "temperature"):
             check_range(f"{path}.{name}", getattr(self, name), -1.0, 1.0)
+        if self.lut is not None and not isinstance(self.lut, str):
+            raise ValidationError(f"{path}.lut", "must be text or nothing")
         if self.filter is not None:
             check_choice(f"{path}.filter", self.filter, tuple(C.FILTERS))
         check_range(f"{path}.filter_amount", self.filter_amount, 0.0, 1.0)
@@ -399,6 +412,8 @@ class Project:
         seen: set[str] = set()
 
         def unique(item_id: str, path: str) -> None:
+            if not isinstance(item_id, str) or not item_id:
+                raise ValidationError(path, "id must be non-empty text")
             if item_id in seen:
                 raise ValidationError(path, f"id {item_id} is used twice")
             seen.add(item_id)
@@ -477,9 +492,10 @@ def convert(hint, value, path: str):
         names = {f.name for f in fields(hint)}
         kwargs = {}
         for key, v in value.items():
-            name = _UNRENAMES.get(key, key)
-            if name not in names:
+            # Only the JSON name ("in") is accepted, never the attribute name ("in_").
+            if key in _RENAMES or _UNRENAMES.get(key, key) not in names:
                 raise ValidationError(f"{path}.{key}", "unknown field")
+            name = _UNRENAMES.get(key, key)
             kwargs[name] = convert(hints[name], v, f"{path}.{key}")
         try:
             return hint(**kwargs)
