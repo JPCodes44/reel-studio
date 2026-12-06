@@ -69,21 +69,22 @@ def add_entry(app: App, body: dict[str, Any]) -> dict[str, Any]:
 def update_entry(app: App, body: dict[str, Any]) -> dict[str, Any]:
     changes = {k: v for k, v in body.items() if k != "id"}
     with app.lock:
-        entries = schedule.load_schedule(app.root)
-        new = schedule.apply_update(schedule.find(entries, str(body.get("id"))), changes)
-        schedule.save_schedule(app.root, schedule.replace(entries, new))
+        changed: list[schedule.ScheduleEntry] = []
+
+        def fn(entries: list[schedule.ScheduleEntry]) -> list[schedule.ScheduleEntry]:
+            new = schedule.apply_update(schedule.find(entries, str(body.get("id"))), changes)
+            changed.append(new)
+            return schedule.replace(entries, new)
+
+        schedule.update_schedule(app.root, fn)
+        new = changed[0]
     return {"ok": True, "entry": new.model_dump(mode="json")}
 
 
 @routes.post("/api/schedule/delete")
 def delete_entry(app: App, body: dict[str, Any]) -> dict[str, Any]:
     entry_id = str(body.get("id"))
-    with app.lock:
-        entry = schedule.find(schedule.load_schedule(app.root), entry_id)
-    if entry.postiz and entry.status == "queued":
-        schedule.cancel_in_postiz(app.root, entry)  # network: outside the lock
-    with app.lock:
-        schedule.save_schedule(app.root, [e for e in schedule.load_schedule(app.root) if e.id != entry_id])
+    schedule.cancel_and_remove(app.root, entry_id)  # network outside any lock; progress is saved per post
     return {"ok": True}
 
 
@@ -97,11 +98,13 @@ def send_entry(app: App, body: dict[str, Any]) -> dict[str, Any]:
 
     def work(job: Any) -> dict[str, Any]:
         job.write(f"Uploading {entry.slug} to Postiz")
-        sent = schedule.send_to_postiz(app.root, entry, now=now)  # the upload runs without the lock
-        with app.lock:
-            entries = schedule.load_schedule(app.root)
-            schedule.find(entries, entry_id)  # deleted meanwhile: the job fails with that message
-            schedule.save_schedule(app.root, schedule.replace(entries, sent))
+        try:
+            sent = schedule.send_to_postiz(app.root, entry, now=now)  # the upload runs without the lock
+        except Exception as e:  # keep the reason on the entry instead of leaving it as it was
+            sent = entry.model_copy(deep=True)
+            sent.status, sent.error = "failed", f"{e} (if Postiz already took it, check there before retrying)"
+            schedule.add_event(sent, f"Failed: {e}")
+        schedule.upsert(app.root, sent)  # a post deleted meanwhile is added back, never lost
         if sent.status == "failed":
             return {"ok": False, "errors": [sent.error]}
         return {"ok": True, "message": "Posted" if sent.status == "posted" else "Queued in Postiz",

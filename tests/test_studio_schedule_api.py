@@ -152,3 +152,33 @@ def test_channels_come_from_postiz(client, keyed, monkeypatch):
 def test_channels_without_a_key(client):
     status, data = client.post("/api/postiz/channels", {})
     assert status == 400 and "No Postiz API key" in data["errors"][0]
+
+
+def test_delete_partial_cancel_keeps_the_entry_with_what_is_left(client, keyed, monkeypatch):
+    import io
+    import urllib.error
+    save_schedule(keyed, [ScheduleEntry(id="s_00000001", slug="demo", platforms=["tiktok", "youtube"],
+                                        when="2030-01-02T09:00", status="queued",
+                                        postiz=[PostizPost(id="p1"), PostizPost(id="p2")])])
+    boom = urllib.error.HTTPError("https://x", 500, "no", {}, io.BytesIO(b"down"))
+    monkeypatch.setattr(postiz, "urlopen_transport", Recorder(b"", boom))
+    assert client.post("/api/schedule/delete", {"id": "s_00000001"})[0] >= 400
+    (left,) = load_schedule(keyed)
+    assert [p.id for p in left.postiz] == ["p2"]
+
+
+def test_send_for_a_deleted_entry_adds_it_back(client, keyed, monkeypatch):
+    make_reel(keyed)
+    _, data = client.post("/api/schedule/add", {"slug": "demo", "platforms": ["tiktok"], "when": "2030-01-02T09:00"})
+    entry_id = data["entry"]["id"]
+
+    def accept_after_delete(req, timeout):
+        if req.full_url.endswith("/posts"):
+            save_schedule(keyed, [])
+            return b'[{"postId": "p1", "integration": "int-tt-1"}]'
+        return (FIX / "upload.json").read_bytes()
+    monkeypatch.setattr(postiz, "urlopen_transport", accept_after_delete)
+    _, data = client.post("/api/schedule/postiz", {"id": entry_id})
+    assert client.wait_job(data["job"]["id"])["status"] == "done"
+    (entry,) = load_schedule(keyed)
+    assert entry.status == "queued" and entry.postiz[0].id == "p1"

@@ -6,9 +6,12 @@ send went wrong; `error` says why, and it can be sent again). Times are local, m
 
 from __future__ import annotations
 
+import contextlib
 import datetime as dt
+import fcntl
 import json
 import secrets
+import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any, Literal
@@ -24,6 +27,7 @@ Status = Literal["planned", "queued", "posted", "failed"]
 Clock = Callable[[], dt.datetime]
 EDITABLE = ("when", "platforms", "note", "channel", "status")
 SEARCH_DAYS = 15
+LOCK_TIMEOUT_S = 10.0
 
 
 def new_id() -> str:
@@ -99,6 +103,50 @@ def save_schedule(root: Path, entries: list[ScheduleEntry]) -> None:
     atomic_write(schedule_path(root), json.dumps(data, indent=2, ensure_ascii=False) + "\n")
 
 
+@contextlib.contextmanager
+def _locked(root: Path, timeout: float = LOCK_TIMEOUT_S):
+    path = root / "schedule.lock"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a") as f:
+        deadline = time.monotonic() + timeout
+        while True:
+            try:
+                fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except OSError:
+                if time.monotonic() >= deadline:
+                    raise ValueError("schedule.json is busy (another reelcut is writing it); try again") from None
+                time.sleep(0.05)
+        try:
+            yield
+        finally:
+            fcntl.flock(f, fcntl.LOCK_UN)
+
+
+def update_schedule(root: Path, fn: Callable[[list[ScheduleEntry]], list[ScheduleEntry]]) -> list[ScheduleEntry]:
+    """Load, apply `fn` (entries -> new entries) and save, all under an inter-process lock.
+
+    Never call it around a network request: do the request first, then record the result here.
+    """
+    with _locked(root):
+        entries = fn(load_schedule(root))
+        save_schedule(root, entries)
+        return entries
+
+
+def upsert(root: Path, entry: ScheduleEntry) -> None:
+    """Saves `entry` over the stored one with its id; a vanished entry is added back, never dropped."""
+    def fn(entries: list[ScheduleEntry]) -> list[ScheduleEntry]:
+        if any(e.id == entry.id for e in entries):
+            return replace(entries, entry)
+        return [*entries, entry]
+    update_schedule(root, fn)
+
+
+def remove_entry(root: Path, entry_id: str) -> None:
+    update_schedule(root, lambda entries: [e for e in entries if e.id != entry_id])
+
+
 def find(entries: list[ScheduleEntry], entry_id: str) -> ScheduleEntry:
     for e in entries:
         if e.id == entry_id:
@@ -138,13 +186,19 @@ def add(root: Path, slug: str, platforms: list[str], when: str | None = None, *,
         note: str = "", clock: Clock | None = None) -> ScheduleEntry:
     spec_path = _reel_spec_path(root, slug)
     now = (clock or dt.datetime.now)()
-    entries = load_schedule(root)
-    entry = ScheduleEntry(slug=slug, platforms=list(platforms) or [load_spec(spec_path).platform],
-                          when=when or next_free_slot(entries, load_settings(root).slots, now),
-                          channel=channel, note=note)
-    add_event(entry, "Planned", now)
-    save_schedule(root, [*entries, entry])
-    return entry
+    platforms = list(platforms) or [load_spec(spec_path).platform]
+    slots = load_settings(root).slots
+    made: list[ScheduleEntry] = []
+
+    def fn(entries: list[ScheduleEntry]) -> list[ScheduleEntry]:
+        entry = ScheduleEntry(slug=slug, platforms=platforms, when=when or next_free_slot(entries, slots, now),
+                              channel=channel, note=note)
+        add_event(entry, "Planned", now)
+        made.append(entry)
+        return [*entries, entry]
+
+    update_schedule(root, fn)
+    return made[0]
 
 
 def _in_postiz(entry: ScheduleEntry) -> bool:
@@ -205,7 +259,9 @@ def send_to_postiz(root: Path, entry: ScheduleEntry, *, now: bool = False, clien
         out.status, out.error = "failed", str(e)
         add_event(out, f"Postiz: {e}", current)
         return out
-    out.postiz = [PostizPost(**p) for p in posts]
+    # Postiz has accepted the post by now: nothing below may raise, or the ids are lost.
+    out.postiz = [PostizPost(id=str(p.get("id", "")), integration=str(p.get("integration", "")),
+                             platform=str(p.get("platform", ""))) for p in posts]
     out.channel, out.error = "postiz", ""
     if now:
         out.status, out.when = "posted", minutes(current)
@@ -217,8 +273,13 @@ def send_to_postiz(root: Path, entry: ScheduleEntry, *, now: bool = False, clien
 
 
 def cancel_in_postiz(root: Path, entry: ScheduleEntry, *, client: postiz.Client | None = None,
-                     clock: Clock | None = None) -> ScheduleEntry:
-    """Deletes the entry's queued Postiz posts; returns a planned copy. Raises PostizError."""
+                     clock: Clock | None = None,
+                     on_deleted: Callable[[PostizPost], None] | None = None) -> ScheduleEntry:
+    """Deletes the entry's queued Postiz posts; returns a planned copy. Raises PostizError.
+
+    `on_deleted` is called after each post is gone (a 404 counts), so a caller can record progress
+    before a later delete fails.
+    """
     if not entry.postiz:
         return entry
     if entry.status == "posted":
@@ -226,7 +287,31 @@ def cancel_in_postiz(root: Path, entry: ScheduleEntry, *, client: postiz.Client 
     client = client or postiz.Client(load_settings(root).postiz)
     for post in entry.postiz:
         client.delete(post.id)
+        if on_deleted:
+            on_deleted(post)
     out = entry.model_copy(deep=True)
     out.postiz, out.status = [], "planned"
     add_event(out, "Cancelled in Postiz", (clock or dt.datetime.now)())
     return out
+
+
+def cancel_and_remove(root: Path, entry_id: str, *, client: postiz.Client | None = None,
+                      clock: Clock | None = None) -> ScheduleEntry:
+    """Removes a scheduled post, cancelling its queued Postiz posts first.
+
+    Each cancelled post id is dropped from the stored entry as it goes, so if a later cancel fails
+    (PostizError) the entry stays, listing only what is still queued, and removing it can be retried.
+    """
+    entry = find(load_schedule(root), entry_id)
+    if entry.postiz and entry.status == "queued":
+        def forget(post: PostizPost) -> None:
+            def fn(entries: list[ScheduleEntry]) -> list[ScheduleEntry]:
+                cur = next((e for e in entries if e.id == entry_id), None)
+                if cur is None:
+                    return entries
+                cur.postiz = [p for p in cur.postiz if p.id != post.id]
+                return entries
+            update_schedule(root, fn)
+        cancel_in_postiz(root, entry, client=client, clock=clock, on_deleted=forget)
+    remove_entry(root, entry_id)
+    return entry

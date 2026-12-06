@@ -242,3 +242,76 @@ def test_post_command(keyed, monkeypatch, capsys):
     assert main(["post", "demo", "--when", "2020-01-01T09:00"]) == 1
     assert "in the past" in capsys.readouterr().err
     assert sorted(e.status for e in load_schedule(keyed)) == ["failed", "posted"]  # the failure is kept, with its reason
+
+
+def test_update_schedule_reloads_and_serializes(studio):
+    make_reel(studio)
+    a = schedule.add(studio, "demo", ["tiktok"], "2030-01-02T09:00")
+    # a writer that slipped in between a caller's read and write is kept
+    stale = load_schedule(studio)
+    b = ScheduleEntry(slug="demo", platforms=["tiktok"], when="2030-01-03T09:00")
+    schedule.upsert(studio, b)
+    schedule.update_schedule(studio, lambda entries: [e for e in entries if e.id != a.id])
+    assert [e.id for e in load_schedule(studio)] == [b.id] and len(stale) == 1
+
+
+def test_lock_times_out(studio, monkeypatch):
+    import fcntl
+    monkeypatch.setattr(schedule, "LOCK_TIMEOUT_S", 0.1)
+    with (studio / "schedule.lock").open("a") as f:
+        fcntl.flock(f, fcntl.LOCK_EX)
+        with pytest.raises(ValueError, match="busy"):
+            schedule.update_schedule(studio, lambda e: e)
+
+
+def test_remove_keeps_concurrent_edits(keyed, monkeypatch):
+    queued = ScheduleEntry(id="s_00000001", slug="demo", platforms=["tiktok"], when="2030-01-02T09:00",
+                           status="queued", postiz=[PostizPost(id="p1")])
+    other = ScheduleEntry(id="s_00000002", slug="demo", platforms=["tiktok"], when="2030-01-03T09:00")
+    save_schedule(keyed, [queued])
+
+    def delete_then_someone_adds(req, timeout):
+        schedule.upsert(keyed, other)  # written while the DELETE is in flight
+        return b""
+    monkeypatch.setattr(postiz, "urlopen_transport", delete_then_someone_adds)
+    assert main(["schedule", "remove", "s_00000001"]) == 0
+    assert [e.id for e in load_schedule(keyed)] == ["s_00000002"]
+
+
+def test_partial_cancel_keeps_only_what_is_still_queued(keyed, monkeypatch):
+    queued = ScheduleEntry(id="s_00000001", slug="demo", platforms=["tiktok", "youtube"], when="2030-01-02T09:00",
+                           status="queued", postiz=[PostizPost(id="p1"), PostizPost(id="p2")])
+    save_schedule(keyed, [queued])
+    boom = urllib.error.HTTPError("https://x", 500, "no", {}, io.BytesIO(b"down"))
+    monkeypatch.setattr(postiz, "urlopen_transport", Recorder(b"", boom))
+    assert main(["schedule", "remove", "s_00000001"]) == 1
+    (left,) = load_schedule(keyed)
+    assert [p.id for p in left.postiz] == ["p2"]
+    rec = Recorder(urllib.error.HTTPError("https://x", 404, "gone", {}, io.BytesIO(b"")))
+    monkeypatch.setattr(postiz, "urlopen_transport", rec)
+    assert main(["schedule", "remove", "s_00000001"]) == 0  # 404 counts as cancelled
+    assert load_schedule(keyed) == []
+
+
+def test_post_records_ids_even_if_the_entry_vanished(keyed, monkeypatch):
+    make_reel(keyed)
+
+    def vanish_then_accept(req, timeout):
+        if req.get_method() == "POST" and req.full_url.endswith("/posts"):
+            save_schedule(keyed, [])  # removed while the post was in flight
+            return b'[{"postId": "p1", "integration": "int-tt-1", "extra": 1}]'
+        return recorded("upload.json")
+    monkeypatch.setattr(postiz, "urlopen_transport", vanish_then_accept)
+    assert main(["post", "demo"]) == 0
+    (e,) = load_schedule(keyed)
+    assert (e.status, [p.id for p in e.postiz]) == ("posted", ["p1"])
+
+
+def test_post_unexpected_error_marks_failed_not_planned(keyed, monkeypatch, capsys):
+    make_reel(keyed)
+    def explode(*a, **k):
+        raise OSError("disk gone")
+    monkeypatch.setattr(schedule, "send_to_postiz", explode)
+    assert main(["post", "demo"]) == 1
+    (e,) = load_schedule(keyed)
+    assert e.status == "failed" and "disk gone" in e.error

@@ -167,10 +167,7 @@ def cmd_schedule(args: argparse.Namespace) -> int:
         if not entries:
             print("Nothing planned.")
         return 0
-    entry = schedule.find(entries, args.id)
-    if entry.postiz and entry.status == "queued":
-        schedule.cancel_in_postiz(root, entry)
-    schedule.save_schedule(root, [e for e in entries if e.id != entry.id])
+    entry = schedule.cancel_and_remove(root, args.id)
     print(f"Removed {entry.id}")
     return 0
 
@@ -179,14 +176,20 @@ def cmd_post(args: argparse.Namespace) -> int:
     root = workspace.ensure()
     when = args.when or schedule.minutes(dt.datetime.now())
     entry = schedule.add(root, args.slug, args.platforms or [], when)
-    sent = schedule.send_to_postiz(root, entry, now=args.when is None)
-    schedule.save_schedule(root, schedule.replace(schedule.load_schedule(root), sent))
+    try:
+        sent = schedule.send_to_postiz(root, entry, now=args.when is None)
+    except Exception as e:  # never leave a ghost "planned" entry behind
+        sent = entry.model_copy(deep=True)
+        sent.status, sent.error = "failed", f"{e} (if Postiz already took it, check there before retrying)"
+        schedule.add_event(sent, f"Failed: {e}")
+    schedule.upsert(root, sent)
     if sent.status == "failed":
         print(f"reelcut: {sent.error}", file=sys.stderr)
         return 1
     verb = "Posted" if sent.status == "posted" else f"Queued for {sent.when}:"
     print(f"{verb} {sent.slug} on {', '.join(sent.platforms)} ({sent.id})")
     return 0
+
 
 COMMANDS: dict[str, Callable[[argparse.Namespace], int]] = {"lint": cmd_lint, "render": cmd_render, "transcribe": cmd_transcribe,
                                                         "silences": cmd_silences, "app": cmd_app,
