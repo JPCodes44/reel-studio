@@ -160,8 +160,11 @@ def _part_path(output: str) -> str:
 
 def export(project: Project, output, *, accent: str = C.DEFAULT_ACCENT, masks: dict[str, str] | None = None,
            encoders: tuple[str, ...] = ("h264_nvenc", "libx264"), progress: Callable[[float], None] | None = None,
-           timeout: float | None = None) -> ExportResult:
-    """`timeout` is each encoder's own budget (default 30x the reel, at least 120 s)."""
+           timeout: float | None = None, width: int = C.WIDTH) -> ExportResult:
+    """`timeout` is each encoder's own budget (default 30x the reel, at least 120 s).
+    `width` below 1080 renders a smaller copy (draft renders); it must be even and at least 180."""
+    if isinstance(width, bool) or not isinstance(width, int) or width % 2 or not 180 <= width <= C.WIDTH:
+        raise ExportError(f"Export width must be an even number from 180 to {C.WIDTH}, got {width!r}")
     _check(project, accent)
     render, usable, warnings = _usable_masks(project, masks or {})
     total = timeline.duration(render)
@@ -178,10 +181,11 @@ def export(project: Project, output, *, accent: str = C.DEFAULT_ACCENT, masks: d
             # Each encoder gets its own budget, so a hung NVENC can't eat the fallback's time.
             for encoder in encoders:
                 assets.encoder = encoder
+                assets.width = width
                 ok, errors = run_ffmpeg(graph.export_args(render, assets), work, total, progress, budget)
                 if ok:
                     try:
-                        _verify(part, total)
+                        _verify(part, total, width)
                     except ExportError as e:
                         failures.append(f"{encoder}: {e}")
                     else:
@@ -202,12 +206,13 @@ def export(project: Project, output, *, accent: str = C.DEFAULT_ACCENT, masks: d
     raise ExportError("Export failed:\n" + "\n".join(failures))
 
 
-def _verify(output: str, total: float) -> None:
+def _verify(output: str, total: float, width: int = C.WIDTH) -> None:
+    height = round(width * C.HEIGHT / C.WIDTH / 2) * 2
     try:
         info = probe(output)
     except MediaError as e:
         raise ExportError(f"Export produced no readable file: {e}") from None
-    if (info.width, info.height) != (C.WIDTH, C.HEIGHT) or not info.has_audio:
+    if (info.width, info.height) != (width, height) or not info.has_audio:
         raise ExportError(f"Export produced a {info.width}x{info.height} file (audio: {info.has_audio}).")
     if abs(info.duration - total) > 0.15:
         raise ExportError(f"Export produced {info.duration:.2f} s, expected {total:.2f} s.")

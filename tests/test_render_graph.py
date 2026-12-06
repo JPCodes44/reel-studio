@@ -101,3 +101,17 @@ def test_frame_args_seek_the_output():
     args = graph.frame_args(project(), graph.Assets(), 1.0, "frame.png", 540)
     assert args[-5:] == ["-ss", "1", "-frames:v", "1", "frame.png"]
     assert ",scale=540:-2[vout]" in fc(args)
+
+
+def test_export_args_full_size_has_no_extra_scale():
+    args = graph.export_args(project(), graph.Assets(output="/out.mp4", encoder="libx264"))
+    assert ":-2[vout]" not in fc(args)
+    assert args[args.index("-preset") + 1] == "medium"
+    assert args[args.index("-crf") + 1] == "17"
+
+
+def test_export_args_draft_width_scales_and_encodes_fast():
+    args = graph.export_args(project(), graph.Assets(output="/out.mp4", encoder="libx264", width=540))
+    assert ",scale=540:-2[vout]" in fc(args)
+    assert args[args.index("-preset") + 1] == "veryfast"
+    assert args[args.index("-crf") + 1] == "23"

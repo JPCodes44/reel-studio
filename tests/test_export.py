@@ -204,7 +204,7 @@ def test_non_utf8_stderr_does_not_hang(monkeypatch, tmp_path):
 
 def two_encoders(monkeypatch, tmp_path, pidfile):
     """NVENC hangs silently; libx264 writes the output. _verify is skipped: the fake writes no real video."""
-    monkeypatch.setattr("reelcut.export._verify", lambda path, total: None)
+    monkeypatch.setattr("reelcut.export._verify", lambda *args: None)
     return fake_ffmpeg(monkeypatch, tmp_path, f"""case "$*" in *h264_nvenc*) echo $$ > {pidfile}; exec sleep 30;; esac
 for a; do last="$a"; done
 echo video > "$last"
@@ -255,7 +255,7 @@ def test_part_files_are_unique_per_export(tmp_path):
 
 
 def test_unrelated_part_named_file_survives_an_export(monkeypatch, tmp_path):
-    monkeypatch.setattr("reelcut.export._verify", lambda path, total: None)
+    monkeypatch.setattr("reelcut.export._verify", lambda *args: None)
     p = fake_ffmpeg(monkeypatch, tmp_path, 'for a; do last="$a"; done\necho video > "$last"\n')
     bystander = tmp_path / "x.mp4.part.mp4"
     bystander.write_bytes(b"someone else's file")
@@ -336,3 +336,18 @@ def test_current_umask_matches_os_umask():
     mask = os.umask(0)
     os.umask(mask)
     assert current_umask() == mask
+
+
+@pytest.mark.parametrize("width", [541, 100, 2160, 0])
+def test_bad_export_width_is_an_export_error(tmp_path, width):
+    with pytest.raises(ExportError, match="width"):
+        export(Project(), tmp_path / "o.mp4", width=width)
+
+
+@pytest.mark.slow
+def test_draft_width_export(media, tmp_path):
+    p = base_project(media)
+    result = export(p, tmp_path / "draft.mp4", width=540)
+    info = probe(result.output)
+    assert (info.width, info.height) == (540, 960)
+    assert info.duration == pytest.approx(timeline.duration(p), abs=0.15)

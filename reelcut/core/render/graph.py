@@ -26,6 +26,7 @@ class Assets:
     clip_grades: dict[str, str] = field(default_factory=dict)
     text_images: dict[str, str] = field(default_factory=dict)
     masks: dict[str, str] = field(default_factory=dict)
+    width: int = W  # output width; below W the picture is scaled down at the end (draft renders)
 
 
 class _Inputs:
@@ -168,7 +169,10 @@ def export_args(project: Project, assets: Assets) -> list[str]:
     graph += clipgraph.join_clips(project, True, True)
     graph += _layer_chains(project, layers)
     graph += _effect_chains(project)
-    graph.append(_video_finish(project, assets, texts))
+    finish = _video_finish(project, assets, texts)
+    if assets.width != W:
+        finish = finish[: finish.rindex("[vout]")] + f",scale={assets.width}:-2[vout]"
+    graph.append(finish)
 
     voice = "[acat]"
     layer_sound = _layer_audio(project, layers, graph)
@@ -194,7 +198,8 @@ def export_args(project: Project, assets: Assets) -> list[str]:
         args += ["-c:v", "h264_nvenc", "-preset", "p5", "-rc", "vbr", "-cq", "18", "-b:v", "0",
                  "-maxrate", "20M", "-bufsize", "40M"]
     else:
-        args += ["-c:v", assets.encoder, "-preset", "medium", "-crf", "17"]
+        draft = assets.width != W
+        args += ["-c:v", assets.encoder, "-preset", "veryfast" if draft else "medium", "-crf", "23" if draft else "17"]
     args += ["-profile:v", "high", "-pix_fmt", "yuv420p", "-r", str(project.fps), "-g", str(project.fps * 2),
              "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2", "-movflags", "+faststart",
              "-t", num(total), assets.output]
