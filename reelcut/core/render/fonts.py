@@ -8,12 +8,21 @@ import subprocess
 from PIL import ImageFont
 
 
+class FontError(RuntimeError):
+    """Fontconfig is missing, hung, or has no font for the request."""
+
+
 @functools.lru_cache(maxsize=64)
 def font_file(family: str, bold: bool = False, italic: bool = False) -> str:
     pattern = family + (":weight=bold" if bold else "") + (":slant=italic" if italic else "")
-    out = subprocess.run(["fc-match", "-f", "%{file}", pattern], capture_output=True, text=True, timeout=10)
+    try:
+        out = subprocess.run(["fc-match", "-f", "%{file}", pattern], capture_output=True, text=True, timeout=10)
+    except FileNotFoundError:
+        raise FontError("fontconfig (fc-match) is not installed") from None
+    except subprocess.TimeoutExpired:
+        raise FontError("fontconfig (fc-match) took too long") from None
     if out.returncode != 0 or not out.stdout:
-        raise RuntimeError(f"fontconfig can't find a font for {pattern!r}")
+        raise FontError(f"fontconfig can't find a font for {pattern!r}")
     return out.stdout
 
 

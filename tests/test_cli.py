@@ -4,7 +4,11 @@ import subprocess
 import pytest
 
 from reelcut import __version__
+from reelcut import cli
 from reelcut.cli import main
+from reelcut.core import projectfile
+from reelcut.core.model import Project
+from reelcut.export import ExportResult
 
 
 def test_version_flag(capsys):
@@ -15,9 +19,6 @@ def test_version_flag(capsys):
 def test_console_script_installed():
     out = subprocess.run(["uv", "run", "reelcut", "--version"], capture_output=True, text=True, check=True)
     assert out.stdout.strip() == f"reelcut {__version__}"
-
-
-from reelcut.core import projectfile  # noqa: E402
 
 
 def test_new_and_probe(media, tmp_path, capsys):
@@ -31,7 +32,6 @@ def test_new_and_probe(media, tmp_path, capsys):
 
 def test_export_errors_are_reported_as_json(tmp_path, capsys):
     reel = tmp_path / "empty.reel"
-    from reelcut.core.model import Project
     projectfile.save(Project(), reel)
     assert main(["export", str(reel), str(tmp_path / "o.mp4"), "--json"]) == 1
     line = json.loads(capsys.readouterr().out.strip().splitlines()[-1])
@@ -67,3 +67,81 @@ def test_export_command(media, tmp_path, capsys):
     assert line["ok"] and line["duration"] == pytest.approx(4.0, abs=0.05)
     assert main(["frame", str(reel), "1", str(tmp_path / "f.png")]) == 0
     assert (tmp_path / "f.png").stat().st_size > 1000
+
+
+def _empty_reel(tmp_path):
+    reel = tmp_path / "e.reel"
+    projectfile.save(Project(), reel)
+    return reel
+
+
+def test_cpu_flag_uses_only_libx264(tmp_path, monkeypatch):
+    seen = {}
+
+    def fake(project, output, **kw):
+        seen.update(kw)
+        return ExportResult(str(output), "libx264", 1.0, [])
+
+    monkeypatch.setattr(cli, "export", fake)
+    assert main(["export", str(_empty_reel(tmp_path)), str(tmp_path / "o.mp4"), "--cpu"]) == 0
+    assert seen["encoders"] == ("libx264",)
+
+
+def test_json_has_exactly_one_line_on_failures(tmp_path, capsys):
+    reel = _empty_reel(tmp_path)
+    for argv in (["export", str(reel), str(tmp_path / "o.mp4"), "--json"],
+                 ["export", str(reel), "--json", "--bogus"]):
+        assert main(argv) == 1
+        out, err = capsys.readouterr()
+        assert json.loads(out)["ok"] is False and len(out.strip().splitlines()) == 1
+        assert err.startswith("reelcut: ")
+
+
+@pytest.mark.parametrize("exc", [RuntimeError("no font"), subprocess.TimeoutExpired("fc-match", 10)])
+def test_unexpected_errors_are_reported(tmp_path, monkeypatch, capsys, exc):
+    def boom(*a, **k):
+        raise exc
+
+    monkeypatch.setattr(cli, "export", boom)
+    assert main(["export", str(_empty_reel(tmp_path)), str(tmp_path / "o.mp4"), "--json"]) == 1
+    out, err = capsys.readouterr()
+    assert json.loads(out)["ok"] is False and "reelcut:" in err and "Traceback" not in err
+
+
+def test_font_failure_becomes_export_error(media, tmp_path, monkeypatch, capsys):
+    from reelcut import export as export_mod
+    from reelcut.core.render import fonts
+    reel = tmp_path / "p.reel"
+    main(["new", str(reel), media["photo"]])
+
+    def no_font(*a, **k):
+        raise fonts.FontError("fontconfig (fc-match) took too long")
+
+    monkeypatch.setattr(export_mod, "prepare", no_font)
+    for argv in (["export", str(reel), str(tmp_path / "o.mp4"), "--json"], ["frame", str(reel), "0", str(tmp_path / "f.png")]):
+        assert main(argv) == 1
+    err = capsys.readouterr().err
+    assert err.count("reelcut: ") == 2 and "took too long" in err and "Traceback" not in err
+
+
+@pytest.mark.parametrize("exc", [FileNotFoundError(), subprocess.TimeoutExpired("fc-match", 10)])
+def test_fc_match_failures_are_font_errors(monkeypatch, exc):
+    from reelcut.core.render import fonts
+
+    def boom(*a, **k):
+        raise exc
+
+    fonts.font_file.cache_clear()
+    monkeypatch.setattr(fonts.subprocess, "run", boom)
+    with pytest.raises(fonts.FontError):
+        fonts.font_file("Nope")
+    fonts.font_file.cache_clear()
+
+
+def test_bad_frame_arguments_exit_1(tmp_path, capsys):
+    reel = _empty_reel(tmp_path)
+    assert main(["frame", str(reel), "abc", str(tmp_path / "o.png")]) == 1
+    assert main(["frame", str(reel), "1", str(tmp_path / "o.png"), "--width", "0"]) == 1
+    assert main(["frame", str(reel), "-1", str(tmp_path / "o.png")]) == 1
+    assert capsys.readouterr().err.count("reelcut: ") == 3
+    assert main(["--version"]) == 0

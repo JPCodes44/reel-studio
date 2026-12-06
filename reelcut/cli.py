@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import dataclasses
 import json
+import math
 import sys
 from pathlib import Path
 
@@ -13,15 +14,47 @@ from .core import constants as C
 from .core import ops, projectfile
 from .core.edits import History
 from .core.importer import import_file
+from .core.render.fonts import FontError
 from .core.model import Project, ValidationError
 from .export import ExportError, export, export_photos, render_frame
 from .media import MediaError, clip_from_file, probe
 
 
+class _ArgError(Exception):
+    pass
+
+
+class _Parser(argparse.ArgumentParser):
+    """Usage mistakes are ordinary failures: exit 1 and a `reelcut:` line, not argparse's exit 2."""
+
+    def error(self, message):
+        raise _ArgError(message)
+
+
+def _seconds(text: str) -> float:
+    try:
+        value = float(text)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"{text!r} is not a number") from None
+    if not math.isfinite(value) or value < 0:
+        raise argparse.ArgumentTypeError("seconds must be a finite number, 0 or more")
+    return value
+
+
+def _width(text: str) -> int:
+    try:
+        value = int(text)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"{text!r} is not a whole number") from None
+    if value <= 0:
+        raise argparse.ArgumentTypeError("width must be a positive whole number")
+    return value
+
+
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="reelcut", description="Make vertical reels.")
+    parser = _Parser(prog="reelcut", description="Make vertical reels.")
     parser.add_argument("--version", action="store_true", help="print the version and exit")
-    sub = parser.add_subparsers(dest="command")
+    sub = parser.add_subparsers(dest="command", parser_class=_Parser)
 
     p = sub.add_parser("new", help="make a project from media files")
     p.add_argument("project")
@@ -36,9 +69,9 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("frame", help="render one frame to a PNG")
     p.add_argument("project")
-    p.add_argument("seconds", type=float)
+    p.add_argument("seconds", type=_seconds)
     p.add_argument("output")
-    p.add_argument("--width", type=int, default=540)
+    p.add_argument("--width", type=_width, default=540)
 
     p = sub.add_parser("photos", help="export one 1080x1920 JPG per clip (TikTok photo posts)")
     p.add_argument("project")
@@ -55,9 +88,9 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def _fail(message: str, as_json: bool = False) -> int:
+    print(f"reelcut: {message}", file=sys.stderr)
     if as_json:
         print(json.dumps({"ok": False, "error": message}))
-    print(f"reelcut: {message}", file=sys.stderr)
     return 1
 
 
@@ -110,7 +143,11 @@ COMMANDS = {"new": _new, "export": _export, "frame": _frame, "photos": _photos, 
 
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
-    args = parser.parse_args(sys.argv[1:] if argv is None else argv)
+    argv = sys.argv[1:] if argv is None else list(argv)
+    try:
+        args = parser.parse_args(argv)
+    except _ArgError as e:
+        return _fail(str(e), "export" in argv and "--json" in argv)
     if args.version:
         print(f"reelcut {__version__}")
         return 0
@@ -120,8 +157,10 @@ def main(argv: list[str] | None = None) -> int:
     as_json = getattr(args, "json", False)
     try:
         return COMMANDS[args.command](args)
-    except (ValidationError, ExportError, MediaError, FileExistsError, ValueError, OSError) as e:
+    except (ValidationError, ExportError, MediaError, FontError, FileExistsError, ValueError, OSError) as e:
         return _fail(str(e), as_json)
+    except Exception as e:  # the contract is exit 1 and a message, never a traceback
+        return _fail(f"unexpected error: {e}", as_json)
 
 
 if __name__ == "__main__":

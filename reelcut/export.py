@@ -21,6 +21,7 @@ from .core import constants as C
 from .core import timeline
 from .core.model import Project
 from .core.render import graph
+from .core.render.fonts import FontError
 from .core.render.prepare import prepare
 from .media import MediaError, probe
 
@@ -165,7 +166,7 @@ def export(project: Project, output, *, accent: str = C.DEFAULT_ACCENT, masks: d
                 else:
                     failures.append(f"{encoder}: {_tail(errors)}")
                 Path(part).unlink(missing_ok=True)
-    except OSError as e:
+    except (OSError, FontError) as e:
         raise ExportError(f"Export failed: {e}") from None
     finally:
         Path(part).unlink(missing_ok=True)
@@ -188,7 +189,10 @@ def render_frame(project: Project, time: float, width: int = 540, *, accent: str
     _check(project)
     render, usable, _ = _usable_masks(project, masks or {})
     with tempfile.TemporaryDirectory(prefix="reelcut-frame-") as work:
-        assets = prepare(render, work, accent, usable)
+        try:
+            assets = prepare(render, work, accent, usable)
+        except (OSError, FontError) as e:
+            raise ExportError(f"Rendering the frame failed: {e}") from None
         ok, errors = run_ffmpeg(graph.frame_args(render, assets, time, "frame.png", width), work, timeout=120)
         png = Path(work) / "frame.png"
         if not ok or not png.exists():
