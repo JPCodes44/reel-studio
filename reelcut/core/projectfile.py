@@ -64,13 +64,28 @@ def dumps(project: Project, base_dir) -> str:
     return json.dumps(data, indent=1, ensure_ascii=False) + "\n"
 
 
-def _mode_for(path: Path) -> int:
-    """The mode a saved file gets: the existing file's, else the umask default."""
-    if path.exists():
-        return stat.S_IMODE(os.stat(path).st_mode)
+def current_umask() -> int:
+    """The process umask, read without changing it (os.umask(0) would briefly affect other threads)."""
+    try:
+        for line in Path("/proc/self/status").read_text().splitlines():
+            if line.startswith("Umask:"):
+                return int(line.split()[1], 8)
+    except (OSError, ValueError):
+        pass
     umask = os.umask(0)
     os.umask(umask)
-    return 0o666 & ~umask
+    return umask
+
+
+def mode_for(path) -> int:
+    """The mode a written file gets: the existing file's, else the umask default."""
+    path = Path(path)
+    if path.exists():
+        return stat.S_IMODE(os.stat(path).st_mode)
+    return 0o666 & ~current_umask()
+
+
+_mode_for = mode_for
 
 
 def save(project: Project, path) -> None:

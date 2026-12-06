@@ -306,3 +306,33 @@ def test_missing_ffmpeg_is_an_export_error(monkeypatch, tmp_path):
         render_frame(p, 0.5)
     with pytest.raises(ExportError, match="no-such-ffmpeg"):
         export(p, tmp_path / "x.mp4", encoders=("libx264",))
+
+
+def test_part_file_gets_the_umask_default_mode_not_0600(tmp_path):
+    import stat as _stat
+
+    from reelcut.core.projectfile import current_umask
+    from reelcut.export import _part_path
+
+    part = _part_path(str(tmp_path / "new.mp4"))
+    assert _stat.S_IMODE(os.stat(part).st_mode) == 0o666 & ~current_umask()
+
+
+def test_part_file_keeps_an_existing_outputs_mode(tmp_path):
+    import stat as _stat
+
+    from reelcut.export import _part_path
+
+    out = tmp_path / "old.mp4"
+    out.write_bytes(b"x")
+    os.chmod(out, 0o640)
+    part = _part_path(str(out))
+    assert _stat.S_IMODE(os.stat(part).st_mode) == 0o640
+
+
+def test_current_umask_matches_os_umask():
+    from reelcut.core.projectfile import current_umask
+
+    mask = os.umask(0)
+    os.umask(mask)
+    assert current_umask() == mask

@@ -18,7 +18,7 @@ from typing import Callable
 from PIL import Image
 
 from .core import constants as C
-from .core import timeline
+from .core import projectfile, timeline
 from .core.model import Project, ValidationError, check_color
 from .core.render import graph
 from .core.render.fisheye import FisheyeError
@@ -128,7 +128,8 @@ def run_ffmpeg(args: list[str], cwd, expected: float = 0.0, progress: Callable[[
             if now > deadline:
                 killed = "\nffmpeg took too long and was stopped."
                 break
-            if stall is not None and now - moved["at"] > stall:
+            # Before the first tick ffmpeg may still be opening inputs or starting NVENC: allow longer.
+            if stall is not None and now - moved["at"] > (stall if moved["time"] >= 0 else 3 * stall):
                 killed = f"\nffmpeg made no progress for {stall:g} s and was stopped."
                 break
     finally:
@@ -149,7 +150,11 @@ def _part_path(output: str) -> str:
     """A fresh, unique temporary file next to `output`, so the final os.replace is atomic."""
     folder, name = os.path.split(output)
     fd, part = tempfile.mkstemp(dir=folder, prefix=f".{name}.", suffix=".part.mp4")
-    os.close(fd)
+    try:
+        # mkstemp makes 0600; the export should get the mode a normal new file (or the old output) has.
+        os.fchmod(fd, projectfile.mode_for(output))
+    finally:
+        os.close(fd)
     return part
 
 
