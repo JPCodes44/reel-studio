@@ -172,3 +172,18 @@ def test_relative_media_paths_are_rejected_and_rolled_back(target, props):
         h.apply(SetProps(target, props))
     assert to_dict(h.project) == before and not h.can_undo
     h.apply(SetProps("music", {"path": "/media/song.m4a"}))  # absolute is fine
+
+
+@pytest.mark.parametrize("bad", ["music", "project", "texts", "track:x", "a b", "clip/1"])
+def test_reserved_or_odd_ids_are_rejected(bad):
+    h = History(project())
+    before = to_dict(h.project)
+    with pytest.raises(ValidationError, match="reserved|may only hold"):
+        h.apply(Insert("texts", 0, {"text": "New", "id": bad}))
+    assert to_dict(h.project) == before
+
+
+def test_generated_ids_fit_the_id_rules():
+    from reelcut.core.ids import new_id
+    from reelcut.core.model import ID_PATTERN
+    assert all(ID_PATTERN.fullmatch(new_id(prefix)) for prefix in ("clip", "trk", "txt", "fx"))

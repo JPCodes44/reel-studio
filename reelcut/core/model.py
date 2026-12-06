@@ -29,6 +29,11 @@ class ValidationError(ValueError):
         self.message = message
 
 
+# Edits address these by name, so no item may take them as its id.
+RESERVED_IDS = frozenset({"project", "captions", "music", "look", "post", "tracks", "texts", "effects"})
+ID_PATTERN = re.compile(r"[A-Za-z0-9_-]+")
+
+
 def check_range(path: str, value, lo: float, hi: float) -> None:
     if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
         raise ValidationError(path, f"must be a number, got {value!r}")
@@ -426,6 +431,10 @@ class Project:
         def unique(item_id: str, path: str) -> None:
             if not isinstance(item_id, str) or not item_id:
                 raise ValidationError(path, "id must be non-empty text")
+            if not ID_PATTERN.fullmatch(item_id):
+                raise ValidationError(path, f"id {item_id!r} may only hold letters, digits, _ and -")
+            if item_id in RESERVED_IDS:
+                raise ValidationError(path, f"id {item_id!r} is reserved (it names a part of the project)")
             if item_id in seen:
                 raise ValidationError(path, f"id {item_id} is used twice")
             seen.add(item_id)
