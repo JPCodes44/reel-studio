@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Reel Studio</title>
+<link rel="icon" href="/favicon.png">
+<link rel="stylesheet" href="/ui/style.css">
+</head>
+<body>
+<header>
+  <div class="brand">Reel Studio</div>
+  <nav id="nav">
+    <button data-view="reels">Reels</button>
+    <button data-view="schedule">Schedule</button>
+    <button data-view="results">Results</button>
+    <button data-view="media">Media</button>
+    <button data-view="workflows">Workflows</button>
+  </nav>
+  <div class="spacer"></div>
+  <span id="jobs" class="muted small"></span>
+</header>
+<main>
+  <section class="view" id="view-reels"><div class="empty-page">Reels arrive with the next update.</div></section>
+  <section class="view" id="view-schedule"><div class="empty-page">The schedule arrives with a later update.</div></section>
+  <section class="view" id="view-results"><div class="empty-page">Results arrive with a later update.</div></section>
+  <section class="view" id="view-media"><div class="empty-page">Media arrives with a later update.</div></section>
+  <section class="view" id="view-workflows"><div class="empty-page">Workflows arrive with a later update.</div></section>
+</main>
+<div id="toast"></div>
+<script src="/ui/app.js"></script>
+<!-- page scripts -->
+</body>
+</html>

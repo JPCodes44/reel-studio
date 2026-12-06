@@ -23,6 +23,9 @@ def add_parsers(sub) -> None:
     p.add_argument("--draft", action="store_true", help="540x960, faster, to out/draft.mp4")
     p.add_argument("--json", action="store_true", help="print one JSON line")
 
+    p = sub.add_parser("app", help="run the Reel Studio window server (127.0.0.1)")
+    p.add_argument("--port", type=int, default=8766)
+
 
 def new_slug(args: argparse.Namespace) -> int:
     path = new_reel(workspace.ensure(), args.project, args.platform, args.force)
@@ -71,4 +74,11 @@ def cmd_render(args: argparse.Namespace) -> int:
     return 0 if result.ok else 1
 
 
-COMMANDS: dict[str, Callable[[argparse.Namespace], int]] = {"lint": cmd_lint, "render": cmd_render}
+def cmd_app(args: argparse.Namespace) -> int:
+    from .app import serve
+
+    serve(workspace.ensure(), args.port)
+    return 0
+
+
+COMMANDS: dict[str, Callable[[argparse.Namespace], int]] = {"lint": cmd_lint, "render": cmd_render, "app": cmd_app}
