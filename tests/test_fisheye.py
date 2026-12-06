@@ -1,3 +1,5 @@
+import math
+
 import numpy as np
 
 from reelcut.core.model import Text
@@ -58,15 +60,34 @@ def test_bilinear_matches_a_hand_computed_sample():
     assert out.max() == 0
 
 
-def test_lens_maps_the_center_to_itself_and_pulls_inner_samples_inward():
-    # A vertical bar left of centre: with k = 0.6 a pixel at r2 = 0.25 reads at 1 - 0.6*0.75 = 0.55 of its
-    # distance, so the bar is pushed outward (magnified) relative to bulge 0.
-    t = dict(text="I", size=300, bulge=0.0)
-    b0 = bbox(plain(**t), 8)
-    t["bulge"] = 1.0
-    b1 = bbox(plain(**t), 8)
-    assert (b1[2] - b1[0]) >= (b0[2] - b0[0]) and (b1[3] - b1[1]) >= (b0[3] - b0[1])
-    assert (b1[2] - b1[0]) > (b0[2] - b0[0]) or (b1[3] - b1[1]) > (b0[3] - b0[1])
+def test_lens_pins_the_mapping_scale_1_minus_k_times_1_minus_r2():
+    # A tall bar ("I") centred on the lens: on the centre row dy = 0, so an output pixel at normalised x reads
+    # the flat text at x * (1 - k(1 - x^2)) with k = MAX_BULGE * bulge. Solve that for the bar's bent edge.
+    from reelcut.core.render import fonts
+
+    size = 300
+    font = fonts.load("Liberation Serif", False, False, size)
+    block_w = math.ceil(fonts.text_width(font, "I"))
+    w = math.ceil(block_w * fisheye.PADDING)
+    half_w = w / 2
+    row = 960
+
+    def edge(img):
+        cols = np.nonzero(alpha(img)[row] > 128)[0]
+        return (cols.max() + 1 - cols.min()) / 2
+
+    flat_half = edge(plain(text="I", size=size, y=0.5, bulge=0.0))
+    a = flat_half / half_w
+    for bulge in (1.0, 0.5):
+        k = 0.6 * bulge  # the old app's value, hard-coded on purpose
+        lo, hi = 0.0, 1.0
+        for _ in range(60):
+            mid = (lo + hi) / 2
+            lo, hi = (mid, hi) if mid * (1 - k * (1 - mid * mid)) < a else (lo, mid)
+        expected = lo * half_w
+        assert abs(edge(plain(text="I", size=size, y=0.5, bulge=bulge)) - expected) < 2.0
+    # and the bar really is wider than unbent by a margin a smaller MAX_BULGE would not reach
+    assert expected > flat_half
 
 
 def test_shadow_falls_down_and_right_and_no_shadow_removes_it():
@@ -75,7 +96,6 @@ def test_shadow_falls_down_and_right_and_no_shadow_removes_it():
     bare = fisheye.render(Text(**kw, no_shadow=True))
     lx0, ly0, lx1, ly1 = bbox(lit, 4)
     bx0, by0, bx1, by1 = bbox(bare, 4)
-    assert (bx0, by0, bx1, by1) == bbox(bare, 4)
     assert ly1 - by1 > by0 - ly0 and lx1 - bx1 > bx0 - lx0
     assert ly1 > by1 + 10
     rgb = np.asarray(lit)
