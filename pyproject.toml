@@ -1,0 +1,21 @@
+[project]
+name = "reelcut"
+version = "0.1.0"
+description = "Vertical reel editor for Omarchy"
+requires-python = ">=3.13,<3.14"
+dependencies = ["pillow>=11", "numpy>=2.1"]
+
+[project.scripts]
+reelcut = "reelcut.cli:main"
+
+[dependency-groups]
+dev = ["pytest>=8", "pytest-timeout>=2.3"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = ["slow: renders real video with ffmpeg"]
+timeout = 600
