@@ -63,6 +63,16 @@ def test_add_overlay_reuses_a_free_track_or_makes_one():
     assert timeline.overlay_end(h.project.tracks[2].items[0]) == 3.0
 
 
+def test_add_overlay_drops_main_track_only_settings_including_the_grade():
+    from reelcut.core.model import Grade
+    h = history()
+    clip = Clip("/c.mp4", out=2.0, source_duration=5.0, transition="dissolve", body="backdrop", motion="zoom-in",
+                grade=Grade(contrast=1.5))
+    h.apply(ops.add_overlay(h.project, clip, start=0.0))
+    added = h.project.tracks[1].items[0]
+    assert added.grade == Grade() and added.transition is None and added.body is None and added.motion == "none"
+
+
 def test_move_and_remove():
     h = history()
     h.apply(ops.move_clip(h.project, "clip_b", 0))

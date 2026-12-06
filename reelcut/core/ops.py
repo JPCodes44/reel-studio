@@ -9,7 +9,7 @@ from . import constants as C
 from . import timeline
 from .edits import Batch, Command, EditError, Insert, Move, Remove, SetProps, locate
 from .ids import new_id
-from .model import Clip, Effect, Placement, Project, Text, Track, to_dict
+from .model import Clip, Effect, Grade, Placement, Project, Text, Track, to_dict
 
 
 def _main(project: Project) -> str:
@@ -89,7 +89,7 @@ def add_overlay(project: Project, clip: Clip, start: float, x: float = 0.5, y: f
                 scale: float = 1.0, track_id: str | None = None) -> Command:
     item = to_dict(clip)
     item.update({"place": to_dict(Placement(start=start, scale=scale, x=x, y=y)), "transition": None,
-                 "body": None, "motion": "none"})
+                 "body": None, "motion": "none", "grade": to_dict(Grade())})
     end = start + clip.duration
     for track in project.tracks[1:]:
         if (track_id is None or track.id == track_id) and _fits(track, start, end):
