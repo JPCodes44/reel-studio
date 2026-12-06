@@ -19,7 +19,7 @@ from PIL import Image
 
 from .core import constants as C
 from .core import timeline
-from .core.model import Project
+from .core.model import Project, ValidationError, check_color
 from .core.render import graph
 from .core.render.fisheye import FisheyeError
 from .core.render.fonts import FontError
@@ -47,8 +47,12 @@ def _tail(text: str, lines: int = 15) -> str:
     return "\n".join(text.strip().splitlines()[-lines:])
 
 
-def _check(project: Project) -> None:
+def _check(project: Project, accent: str) -> None:
     project.validate()
+    try:
+        check_color("accent", accent if accent is not None else "")
+    except ValidationError as e:
+        raise ExportError(f"Bad caption accent: {e}") from None
     if not project.clips:
         raise ExportError("The project has no clips.")
     paths = [c.path for c in project.clips + project.overlay_clips()]
@@ -153,7 +157,7 @@ def export(project: Project, output, *, accent: str = C.DEFAULT_ACCENT, masks: d
            encoders: tuple[str, ...] = ("h264_nvenc", "libx264"), progress: Callable[[float], None] | None = None,
            timeout: float | None = None) -> ExportResult:
     """`timeout` is each encoder's own budget (default 30x the reel, at least 120 s)."""
-    _check(project)
+    _check(project, accent)
     render, usable, warnings = _usable_masks(project, masks or {})
     total = timeline.duration(render)
     output = os.path.abspath(output)
@@ -206,14 +210,17 @@ def _verify(output: str, total: float) -> None:
 
 def render_frame(project: Project, time: float, width: int = 540, *, accent: str = C.DEFAULT_ACCENT,
                  masks: dict[str, str] | None = None) -> bytes:
-    _check(project)
+    _check(project, accent)
     render, usable, _ = _usable_masks(project, masks or {})
     with tempfile.TemporaryDirectory(prefix="reelcut-frame-") as work:
         try:
             assets = prepare(render, work, accent, usable)
         except (OSError, FontError, FisheyeError) as e:
             raise ExportError(f"Rendering the frame failed: {e}") from None
-        ok, errors = run_ffmpeg(graph.frame_args(render, assets, time, "frame.png", width), work, timeout=120)
+        try:
+            ok, errors = run_ffmpeg(graph.frame_args(render, assets, time, "frame.png", width), work, timeout=120)
+        except OSError as e:  # no ffmpeg installed, for one
+            raise ExportError(f"Rendering the frame failed: {e}") from None
         png = Path(work) / "frame.png"
         if not ok or not png.exists():
             raise ExportError("Rendering the frame failed:\n" + _tail(errors))

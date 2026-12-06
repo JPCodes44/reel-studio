@@ -288,3 +288,21 @@ def test_rotated_phone_video_is_not_stretched(media):
     rotated, upright = frame("rotated"), frame("upright")
     assert rotated.shape == upright.shape
     assert np.abs(rotated - upright).mean() < 2  # measured 0.35 fixed, 7.7 stretched
+
+
+@pytest.mark.parametrize("accent", ["yellow", "#12345", None])
+def test_bad_accent_is_an_export_error(monkeypatch, tmp_path, accent):
+    p = fake_ffmpeg(monkeypatch, tmp_path, "exit 1\n")
+    with pytest.raises(ExportError, match="accent"):
+        export(p, tmp_path / "x.mp4", accent=accent)
+    with pytest.raises(ExportError, match="accent"):
+        render_frame(p, 0.5, accent=accent)
+
+
+def test_missing_ffmpeg_is_an_export_error(monkeypatch, tmp_path):
+    p = fake_ffmpeg(monkeypatch, tmp_path, "exit 1\n")
+    monkeypatch.setattr("reelcut.export.FFMPEG", str(tmp_path / "no-such-ffmpeg"))
+    with pytest.raises(ExportError, match="no-such-ffmpeg"):
+        render_frame(p, 0.5)
+    with pytest.raises(ExportError, match="no-such-ffmpeg"):
+        export(p, tmp_path / "x.mp4", encoders=("libx264",))
