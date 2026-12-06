@@ -1,5 +1,6 @@
 import json
 import subprocess
+from pathlib import Path
 
 import pytest
 
@@ -17,8 +18,20 @@ def test_version_flag(capsys):
 
 
 def test_console_script_installed():
-    out = subprocess.run(["uv", "run", "reelcut", "--version"], capture_output=True, text=True, check=True)
+    repo = Path(__file__).resolve().parent.parent  # so it works when pytest runs from outside the repo
+    out = subprocess.run(["uv", "run", "reelcut", "--version"], capture_output=True, text=True, check=True, cwd=repo,
+                         timeout=60)
     assert out.stdout.strip() == f"reelcut {__version__}"
+
+
+def test_new_refuses_to_overwrite_without_force(media, tmp_path, capsys):
+    reel = tmp_path / "p.reel"
+    reel.write_text("my precious project")
+    assert main(["new", str(reel), media["landscape"]]) == 1
+    assert "already exists" in capsys.readouterr().err
+    assert reel.read_text() == "my precious project"
+    assert main(["new", "--force", str(reel), media["landscape"]]) == 0
+    assert len(projectfile.load(reel).clips) == 1
 
 
 def test_new_and_probe(media, tmp_path, capsys):

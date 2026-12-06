@@ -59,6 +59,7 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("new", help="make a project from media files")
     p.add_argument("project")
     p.add_argument("clips", nargs="+")
+    p.add_argument("--force", action="store_true", help="replace an existing project")
 
     p = sub.add_parser("export", help="render a project to an MP4 without the window")
     p.add_argument("project")
@@ -95,6 +96,8 @@ def _fail(message: str, as_json: bool = False) -> int:
 
 
 def _new(args) -> int:
+    if Path(args.project).exists() and not args.force:
+        raise FileExistsError(f"{args.project} already exists (use --force to replace it)")
     history = History(Project())
     history.apply(ops.add_clips(history.project, [clip_from_file(c) for c in args.clips]))
     projectfile.save(history.project, args.project)
