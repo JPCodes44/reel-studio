@@ -98,3 +98,63 @@ def test_commands_round_trip_through_dicts():
     assert command_from_dict(cmd.to_dict()).to_dict() == cmd.to_dict()
     with pytest.raises(EditError):
         command_from_dict({"op": "explode"})
+
+
+def test_insert_main_track_position_is_refused_and_project_unchanged():
+    h = History(project())
+    before = to_dict(h.project)
+    with pytest.raises(EditError):
+        h.apply(Insert("tracks", 0, {"kind": "overlay"}))
+    assert to_dict(h.project) == before
+    assert not h.can_undo
+
+
+def test_insert_with_a_used_id_is_refused_and_original_survives():
+    h = History(project())
+    before = to_dict(h.project)
+    with pytest.raises(EditError):
+        h.apply(Insert("texts", 1, {"text": "Two", "id": "txt_1"}))
+    assert to_dict(h.project) == before
+    assert h.project.texts[0].text == "Hi"
+    assert not h.can_undo
+
+
+def test_overlay_track_with_a_bad_kind_is_refused_and_project_unchanged():
+    h = History(project())
+    before = to_dict(h.project)
+    with pytest.raises(ValidationError):
+        h.apply(Insert("tracks", 1, {"kind": "main"}))
+    assert to_dict(h.project) == before
+
+
+def test_batch_valid_per_step_but_invalid_as_a_whole_is_rolled_back():
+    h = History(project())
+    before = to_dict(h.project)
+    overlay = {
+        "kind": "overlay",
+        "items": [
+            {"path": "/c.mp4", "out": 2.0, "source_duration": 5.0, "place": {"start": 0.0}},
+            {"path": "/d.mp4", "out": 2.0, "source_duration": 5.0, "place": {"start": 1.0}},
+        ],
+    }
+    batch = Batch([SetProps("clip_a", {"speed": 2.0}), Insert("tracks", 1, overlay)])
+    with pytest.raises(ValidationError, match="overlap"):
+        h.apply(batch)
+    assert to_dict(h.project) == before
+    assert not h.can_undo
+
+
+def test_undo_stack_is_capped_at_the_limit():
+    h = History(project(), limit=3)
+    for speed in (1.5, 1.6, 1.7, 1.8, 1.9):
+        h.apply(SetProps("clip_a", {"speed": speed}))
+    undone = 0
+    while h.undo():
+        undone += 1
+    assert undone == 3
+    assert h.project.clips[0].speed == 1.6
+
+
+def test_history_limit_must_be_positive():
+    with pytest.raises(ValueError):
+        History(project(), limit=0)

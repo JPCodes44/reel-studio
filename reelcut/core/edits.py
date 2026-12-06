@@ -7,6 +7,7 @@ returns the exact command that undoes it, so undo of an undo is a redo.
 
 from __future__ import annotations
 
+import copy
 from dataclasses import dataclass, fields
 
 from .model import Clip, Effect, Project, Text, Track, ValidationError, convert, field_type, to_dict
@@ -50,6 +51,17 @@ def locate(project: Project, item_id: str) -> tuple[str, list, int]:
             if item.id == item_id:
                 return name, items, i
     raise EditError(f"nothing has the id {item_id!r}")
+
+
+def all_ids(project: Project) -> set[str]:
+    """Every id in use: tracks, their clips, texts and effects."""
+    ids: set[str] = set()
+    for track in project.tracks:
+        ids.add(track.id)
+        ids.update(c.id for c in track.items)
+    ids.update(t.id for t in project.texts)
+    ids.update(e.id for e in project.effects)
+    return ids
 
 
 def target(project: Project, item_id: str):
@@ -111,7 +123,16 @@ class Insert(Command):
         items, cls = collection(project, self.collection)
         if not 0 <= self.index <= len(items):
             raise EditError(f"index {self.index} is outside {self.collection} (0..{len(items)})")
+        if self.collection == "tracks" and self.index == 0:
+            raise EditError("the main track stays first")
         obj = convert(cls, self.item, self.collection)
+        # Check every id before mutating, so a refused insert leaves the project untouched.
+        used = all_ids(project)
+        new_ids = [obj.id] + ([c.id for c in obj.items] if cls is Track else [])
+        for item_id in new_ids:
+            if item_id in used:
+                raise EditError(f"id {item_id} is already used")
+            used.add(item_id)
         items.insert(self.index, obj)
         return Remove(obj.id)
 
@@ -211,9 +232,15 @@ def command_from_dict(data: dict) -> Command:
 
 
 class History:
-    """One project and its undo/redo stacks."""
+    """One project and its undo/redo stacks.
+
+    Every change is rolled back from a snapshot of the whole project, so a failed
+    apply, undo or redo leaves the project as it was and the stacks unchanged.
+    """
 
     def __init__(self, project: Project, limit: int = 500):
+        if limit <= 0:
+            raise ValueError(f"history limit must be positive, got {limit}")
         self.project = project
         self.limit = limit
         self._undo: list[Command] = []
@@ -227,26 +254,52 @@ class History:
     def can_redo(self) -> bool:
         return bool(self._redo)
 
+    def _snapshot(self) -> Project:
+        return copy.deepcopy(self.project)
+
+    def _restore(self, snapshot: Project) -> None:
+        # Assign field by field so the project object keeps its identity.
+        for f in fields(Project):
+            setattr(self.project, f.name, getattr(snapshot, f.name))
+
     def apply(self, command: Command) -> set[str]:
-        inverse = command.apply(self.project)
+        snapshot = self._snapshot()
         try:
+            inverse = command.apply(self.project)
             self.project.validate()
-        except ValidationError:
-            inverse.apply(self.project)
+        except BaseException:
+            self._restore(snapshot)
             raise
         self._undo.append(inverse)
-        del self._undo[:-self.limit]
+        while len(self._undo) > self.limit:
+            del self._undo[0]
         self._redo.clear()
         return command.touched()
 
     def undo(self) -> bool:
         if not self._undo:
             return False
-        self._redo.append(self._undo.pop().apply(self.project))
+        entry = self._undo.pop()
+        snapshot = self._snapshot()
+        try:
+            redo = entry.apply(self.project)
+        except BaseException:
+            self._restore(snapshot)
+            self._undo.append(entry)
+            raise
+        self._redo.append(redo)
         return True
 
     def redo(self) -> bool:
         if not self._redo:
             return False
-        self._undo.append(self._redo.pop().apply(self.project))
+        entry = self._redo.pop()
+        snapshot = self._snapshot()
+        try:
+            undo = entry.apply(self.project)
+        except BaseException:
+            self._restore(snapshot)
+            self._redo.append(entry)
+            raise
+        self._undo.append(undo)
         return True
