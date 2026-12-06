@@ -1,0 +1,182 @@
+id = "viral"
+title = "Viral Roblox story"
+order = 1
+template = "viral.txt"
+description = "One prompt for a fresh Claude session, built from ten viral references: \"In this world\" hook, a cut every second, a fast high-pitched narrator, flat drawn faces, slow push-ins, cinematic light, one-word captions. Made in the Town Story Engine, checked against the measured numbers and by Gemini. It pitches what you leave blank, shows you the script before voicing and never posts unless you say so."
+
+[computed]
+words = "round(length * 4.2)"
+fps_ratio = "round(fps / 24 * 10) / 10"
+
+[[fields]]
+id = "rule"
+label = "Rule"
+kind = "text"
+placeholder = "Rule: In this world, ... (blank: Claude pitches three)"
+
+[[fields]]
+id = "storyType"
+label = "Story"
+kind = "select"
+default = ""
+
+[[fields.options]]
+id = ""
+label = "Let Claude pitch"
+
+[[fields.options]]
+id = "heartfelt"
+label = "Heartfelt loophole"
+text = "Heartfelt loophole: a kid on the losing end of the rule, someone they love about to be lost, a loophole found in the rules themselves, a quiet win that costs something. Model: the \"one word\" reference (\"I just made sure mine was long enough\")."
+
+[[fields.options]]
+id = "comedy"
+label = "Comedy chaos"
+text = "Comedy chaos: the rule causes escalating disasters, a gag every 2-3 seconds, the narrator keeps making it worse, ends on the biggest gag as a callback to the opening."
+
+[[fields.options]]
+id = "underdog"
+label = "Underdog vs villain"
+text = "Underdog vs villain: a villain with a face (troll, giant, mayor, monster teacher) uses the rule against me; helpers fail one by one; a ticking counter; I win in an action climax with the loophole."
+
+[[fields.options]]
+id = "mystery"
+label = "Mystery twist"
+text = "Mystery twist: something about the rule doesn't add up; clues planted early in the gag list; the reveal at ~75% reframes the opening line."
+
+[[fields.options]]
+id = "justice"
+label = "Karma / justice"
+text = "Karma: a bully or cheater abuses the rule; the rule turns on them in the most fitting, visual way; satisfying last-line payoff."
+
+[[fields]]
+id = "length"
+label = "Length (s)"
+kind = "number"
+default = 60
+min = 15
+max = 180
+
+[[fields]]
+id = "narrator"
+label = "Narrator"
+kind = "select"
+default = "kid"
+
+[[fields.options]]
+id = "kid"
+label = "First person kid"
+text = "First person, a kid narrator who says their age early (\"I'm 11\")."
+
+[[fields.options]]
+id = "teen"
+label = "First person teen"
+text = "First person, a teenager (high school or university)."
+
+[[fields.options]]
+id = "third"
+label = "Third person"
+text = "Third person, about one lead character (\"Leo\")."
+
+[[fields]]
+id = "voice"
+label = "Voice"
+kind = "select"
+default = "callan"
+
+[[fields.options]]
+id = "callan"
+label = "Callan (Higgsfield, matches the references)"
+
+[[fields.options]]
+id = "rant"
+label = "roblox rant (Fish, free)"
+
+[[fields]]
+id = "plug"
+label = "Plug"
+kind = "select"
+default = "none"
+
+[[fields.options]]
+id = "none"
+label = "No plug (pure story)"
+
+[[fields.options]]
+id = "textink"
+label = "TextInk beat"
+
+[[fields.options]]
+id = "custom"
+label = "Custom plug"
+
+[[fields]]
+id = "fps"
+label = "fps"
+kind = "number"
+default = 60
+min = 1
+max = 120
+placeholder = "60"
+
+[[fields]]
+id = "plugText"
+label = "Custom plug"
+kind = "text"
+placeholder = "What to plug, and the line or link it ends on"
+
+[[fields]]
+id = "cast"
+label = "Cast and places"
+kind = "text"
+placeholder = "Cast and places (optional): best friend Finn across the street, the dock..."
+
+[[fields]]
+id = "stakes"
+label = "Stakes / deadline"
+kind = "text"
+placeholder = "Stakes / deadline (optional): Finn's boat leaves tomorrow"
+
+[[fields]]
+id = "motif"
+label = "Callback motif"
+kind = "text"
+placeholder = "Callback motif (optional): three flashlight blinks"
+
+[[fields]]
+id = "endingType"
+label = "Ending"
+kind = "select"
+default = ""
+
+[[fields.options]]
+id = ""
+label = "Let Claude pick"
+
+[[fields.options]]
+id = "closed"
+label = "Closed twist"
+text = "a closed twist: the last line recasts line 1 and the story is done."
+
+[[fields.options]]
+id = "open"
+label = "Open question"
+text = "an open question or cliffhanger that makes people comment (\"what would your word be?\"), after the story's own payoff, never instead of it."
+
+[[fields]]
+id = "ending"
+label = "Ending or must-have lines"
+kind = "text"
+placeholder = "Ending or must-have lines (optional)"
+
+[[fields]]
+id = "avoid"
+label = "Avoid"
+kind = "text"
+placeholder = "Avoid (optional): topics, words, characters"
+
+[[fields]]
+id = "extra"
+label = "Script or extra guidance"
+kind = "textarea"
+placeholder = "Full script or any extra guidance (optional, added at the end)"

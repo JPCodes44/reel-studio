@@ -1,0 +1,54 @@
+Make an "In this town" TextInk reel with the Town Story Engine, using our exact house settings below. Work in ~/tools/town-story-engine and follow its own guide: read CLAUDE.md, .claude/skills/make-town-video and town-story-scripts, bounce/STORY_PIPELINE.md, the docstring at the top of bounce/tools/plan_story.py, and house/*.py before doing anything. The finished reference reel is bounce/clips/homework_deadline (plan, timings, tools/): copy its patterns.
+
+SETUP (already installed: check, don't reinstall)
+- Always run Python as ~/tools/town-story-engine/.venv/bin/python (3.12; the system Python is too new for the engine's packages).
+- Blender 5.0.1 is at ~/tools/blender-dl/blender-5.0.1-linux-x64 and settings.json points to it (Blender 4.x fails: the engine sets BLENDER_EEVEE). Run setup_check.py once; it must say ALL READY.
+
+SCRIPT
+- Starts "In this town," with the rule in the first sentence. One narrator reads every line, quotes included (no separate character voices). About 4 words a second. Ends on "Text Ink dot C A."
+- Keep a TextInk beat: "He pasted his essay into Text Ink, and it came out in real handwriting!" (or the same idea in the story's words); the screen recordings play over it.
+- If I give a script below, use it word for word; only flag lines the engine can't show. If I give an idea, write the script with the town-story-scripts skill. Show me the script and title and wait for my OK before voicing.
+
+VOICE
+- Fish Audio voice "roblox rant" (reference_id 5355e61fa47849b4bac5a3417837eb58) on the free model s2.1-pro-free: settings.json already has provider fish, the key is in keys.env (never print it or ask for it in chat). Every Fish request must send the header model: s2.1-pro-free, or Fish bills the paid model. Never use OpenAI.
+- make_video.py voice <clip> --target <seconds>, then house/align_whisper.py <clip> --tail 1.5 (the engine's aligner misses ~40% of this narrator's words; this re-times them with Whisper and holds the end card). Check the words it reports as guessed.
+
+HUSS HUSS HUSS
+- house/add_huss.py <clip> --after "<last words before the chant>" (repeatable). It inserts house/huss_chant.wav, the user's own HUSS voice with the music removed, in the exact rhythm, 0.08 s after the line and 0.15 s before the next (a little pause, not much). Never patch in other meme audio or re-voice the chant with TTS.
+- Use it at the frantic moments: while the lead works by hand (e.g. after "sprinted to his desk,") and while they use TextInk (after "into Text Ink,"). Append the six HUSS! words it adds to that beat's text in plan.json and stage action under them (writing: sit on desk_chair, draw with item pencil, faces furious then evil).
+
+MUSIC
+- Copy house/music_in_this_town.mp3 to <clip>/audio/music.mp3; mix it 14 dB under the voice (--music-db 14).
+
+STAGING (plan.json, written by a tools/make_plan.py in the clip; start from house/example_make_plan.py)
+- 24 fps (the engine's default; don't change it), 1080x1920, final quality = make_video.py final settings (samples 24).
+- Cast: lead remy, mom = mom, professor = teacher, neighbour = gary, extras grandma and dad. Sets: bedroom (bed on the -x wall, desk on the +x wall with seat desk_chair), driveway, school_hall, school_front.
+- Engine additions you can use: props duvet, duvet_lump (a bump moved with a path), desk_chair, essay_messy, pencil; faces pleasure and naughty; signs pad themselves evenly around the text.
+- Bed gag: top-down medium shot (height top, az -20) so face, phone and blanket bump all read. Phone arm out to the side with pose {"rarm.swing": 95, "rarm.raise": 40, "rarm.twist": -30, "head.nod": -10, "head.turn": -25}, keep true, hold phone; the other hand is the duvet_lump bobbing under the duvet (pos y 0.0, covers him to the chest); faces pleasure / naughty.
+- Desk shots: keep the camera az between -20 and -45; from further round the +x wall is cut away and the desk disappears.
+- make_video.py check <clip> must report 0 problems. Before any full render, test-render only the beats you changed at low res (SEG=i bounce/run.py <clip>/story.py --fps 24 --res 540x960 --samples 8 --sheet-only --out <scratch dir>) and look at the frames yourself.
+
+TEXTINK SCREEN RECORDINGS
+- ~/Videos/TextInk clips/screen-recording: pasting-essay-into-textink-editor-01.mov from 0.2 s, then essay-copy-to-handwritten-page-full-run-01.mov from 15.6 s (the handwritten page). house/screen_splice.py drops them into the TextInk beat after rendering, so captions, grade and mix still go on top. Stage something simple in that beat and waive "handwriting" with not_shown.
+
+RENDER (local by default, on the RTX 5070)
+- .venv/bin/python house/render_all.py <clip> --splice "--beat <TextInk beat> --piece pasting-essay-into-textink-editor-01.mov@0.2 --piece essay-copy-to-handwritten-page-full-run-01.mov@15.6 --split-before HUSS!" (run it in the background). It renders 4 beats at a time, skips beats whose animation is unchanged, splices, then runs the caption/mix step once on all CPU cores. A full ~38 s reel is ~15 min of beats + ~2.5 min post; small fixes ~5-7 min. Never use make_video.py final for a clip with a splice (it mixes before the splice).
+- Audio-only changes with the same word timings (chant, music, pauses): only bounce/tools/story_render.py <clip> --res 1080x1920 --only-post --music-db 14 (~2.5 min).
+
+MODAL (only when most beats change: a new story or a new voice)
+- .venv/bin/python modal_render.py <clip> --no-post (Modal profile jp-mak44; --gpu L4 default, L40S faster). One GPU per beat, all at once. The first run of a session spends ~3 min building the image; a beat is ~55 GPU-seconds on L4; roughly $0.25-1 a reel. Then house/screen_splice.py <clip> ... and story_render.py --only-post as above.
+- For small fixes stay local: Modal is slower than the 5070 for a few beats. Give me the cost estimate before the first Modal run of a session.
+
+DELIVER
+- Copy out.mp4 to ~/Videos/TextInk remixes/<slug>/<slug>_vN.mp4 with a NEW file name every time (Reelcut shows a black preview when a file is overwritten). Point <slug>.reel's one clip at it (path, out and sourceDuration = its length); its words list stays empty because captions are burned in.
+- Reelcut: list_app_instances. If the window says it has unsaved edits, check them with get_app_state first, then app_backend_save and app_backend_open_file (never discard_unsaved). Screenshot to confirm the new length.
+- Look at a contact sheet of the final yourself. You can't hear audio: say so and give me the timestamps to listen to (each chant, the end card).
+- Never post or schedule unless I say so. When I do: app_backend_post_file to instagram and facebook, caption "<one-line hook> textink.ca", hashtags "#fyp #school #studytok #handwriting #homework #textink"; ask if the date or time is ambiguous (times are EST); then confirm both posts in the scheduled list (Facebook lands in ~/.config/reelcut/scheduled-direct.json).
+
+GOTCHAS
+- Never pkill or pgrep -f a pattern that also appears in your own command (it kills your shell or never ends).
+- rm with a variable: write "${VAR:?}".
+- After a timing change on beats rendered before the skip-unchanged cache existed, run bounce/tools/stamp_cache.py <clip> first so only changed beats re-render.
+
+MY STORY / EXTRA GUIDANCE:{{#if story}}
+{{story}}{{/if}}

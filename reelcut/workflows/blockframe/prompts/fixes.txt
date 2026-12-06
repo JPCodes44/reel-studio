@@ -1,0 +1,14 @@
+lego|Looks like LEGO / realistic|The characters don't look like Roblox. Make them authentic blocky Roblox R6 characters: square heads, rectangular torsos, arms and legs, flat hands without fingers and classic Roblox faces.
+dark|Too dark|The night scenes are too dark. Don't just raise the exposure. Add streetlights, window light, moonlight and ambient light so everything is clearly visible.
+plastic|Plain / plastic clothes|The outfits look too smooth and plastic. Add visible textures, seams, folds, pockets and accessories.
+drift|Character looks different|In scene [number], [name] looks different. Use exactly the approved design from preview image [number] in every shot.
+static|Scene is static|Scene [number] is too static. Add character movement, a camera move and a cut every 2–4 seconds.
+sync|Out of sync with the voice|Scene [number] is out of sync. It should start exactly when the narrator says "[words]".
+pale|Washed-out colours|The colours look pale. Use vibrant, rich colours and natural sunlight, without a washed-out or pastel look.
+close|Needs a closer shot|Scene [number] is an emotional moment: use a slow push-in to a close-up on [name]'s face so we see the [expression].
+aerial|Needs an establishing shot|Before scene [number], add a wide aerial shot slowly flying over [place] so viewers know where we are.
+lips|Mouth / expression wrong|In scene [number], [name]'s expression doesn't match the line. Make it [scared / surprised / happy] and keep the mouth moving only while they talk.
+clip|Clipping / sliding|In scene [number], [name] clips through [object] / slides across the ground. Fix the path and foot contact so they walk naturally around it.
+slow|Render is slow|Check that Blender renders Eevee on the GPU, keep samples at the kit's defaults, and render low-resolution previews first. Tell me how much is rendered and the estimated time left.
+physics|Moves unnaturally|In scene [number], [name]'s movement looks wrong. Keep the design exactly the same, with realistic movement and logical body physics: no twisted joints, floating or sliding feet when walking, running, turning, sitting or reaching.
+mood|Wrong mood|Scene [number] doesn't feel [scary / warm / magical] enough. Match the world to the mood: [e.g. make the lighting warmer and add a little magical mist / darker shadows and eerie light]. Keep the layout and characters the same.

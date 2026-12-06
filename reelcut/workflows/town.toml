@@ -1,0 +1,11 @@
+id = "town"
+title = "Town story"
+order = 2
+template = "town.txt"
+description = "One prompt for a fresh Claude session: the Town Story Engine (Blender) with our house settings. The roblox rant narrator on Fish's free model, your HUSS HUSS HUSS chant, the In this town music, the bed-gag staging, the TextInk screen recordings, the fast local render, and Modal for full renders. It shows you the script before voicing and never posts unless you say so."
+
+[[fields]]
+id = "story"
+label = "Story or extra guidance"
+kind = "textarea"
+placeholder = "The story, a script, or any extra guidance (optional, added at the end)"

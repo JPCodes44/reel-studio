@@ -1,0 +1,91 @@
+NEW ROBLOX VIDEO PROJECT – [VIDEO TITLE]
+I want to create a brand-new, high-quality 3D Roblox-style animated story video. I've attached my final voiceover MP3. Use it as the exact narration and timing reference for the video.
+
+1. THE VOICEOVER IS THE MASTER TIMELINE
+- Do not generate a new voice and do not change the narration.
+- Analyse the MP3 duration and the timing of every spoken word, and synchronise every scene with it.
+- The final video must be exactly as long as the MP3.
+- No empty or static screens while the narrator is speaking. Use engaging cuts, generally every 2–4 seconds.
+- Do not stretch or repeat unrelated footage to fill time.
+
+2. FIRST: 10 PREVIEW IMAGES
+Before starting the actual video, create exactly 10 high-quality preview images showing the main characters, the most important environments and the key scenes, so I can check the character designs, lighting and overall look.
+1. Main character – [name, where, time of day, what they look like]
+2. [Key scene: who, where, what happens, mood]
+3. [Key scene]
+4. [Key scene]
+5. [Key scene]
+6. [Key scene]
+7. [Key scene]
+8. [Key scene]
+9. [Climax: the most dramatic moment]
+10. Final scene – [how the story ends, lighting and mood]
+
+3. VISUAL STYLE & QUALITY
+- Vertical 9:16 format, 1080×1920. High-quality cinematic 3D Roblox animation style.
+- Authentic blocky Roblox characters (classic R6 proportions): square heads, rectangular torsos, arms and legs, flat hands without fingers. Not LEGO figures and not realistic humans.
+- Detailed clothing with visible textures, seams, folds, pockets and accessories. No plain, smooth or plastic-looking outfits.
+- Expressive faces in classic Roblox style, with expressions that change with the story.
+- Detailed, colourful environments with realistic proportions and varied buildings, streets, furniture and objects.
+- Beautiful natural sunlight in daytime scenes. Vibrant, rich colours, no washed-out or pastel look.
+- Night scenes must still be clearly visible, with streetlights, window light and realistic light sources.
+- Very important: do not simply increase the exposure to make scenes brighter. Use proper 3D lighting, natural sunlight, ambient light and real light sources.
+- No logos, watermarks or brand names on characters or environments.
+
+4. CHARACTERS
+- Main character: [name, age, hairstyle, outfit, colours, accessories]. Must look identical in every shot.
+- [Second important character: same details]
+- [Further characters, if any]
+- Supporting characters and crowds: varied clothing, faces, hairstyles and expressions.
+- Facial expressions for this story: [e.g. happy, curious, surprised, scared, relieved].
+- No character morphing, sudden outfit changes or distorted body parts. Once I approve the designs, keep them exactly the same.
+
+5. ENVIRONMENTS & KEY OBJECTS
+- [Environment 1, with time of day]
+- [Environment 2]
+- [Environment 3, …]
+- Key objects: [important props, signs, vehicles, animals, effects]
+- Reuse assets and use instancing wherever possible instead of building everything from scratch.
+
+6. STORY RULES
+- Tone: [e.g. starts funny and becomes mysterious and exciting]
+- [Rule of this world, e.g. what happens when]
+- [Who is affected and who isn't, and why]
+- [Further rules]
+- The story must have [a complete ending / a cliffhanger for part 2].
+
+7. ANIMATION & CAMERA
+- Dynamic animation, smooth character movements and believable physics. Every shot must clearly show what the narrator is saying.
+- Mix close-ups, medium shots, wide shots and tracking shots. Use hard cuts for most transitions.
+- Make the first three seconds especially eye-catching.
+- Use reaction shots and facial close-ups at emotional moments.
+- Keep important characters and actions inside the vertical frame.
+- Avoid static scenes, frozen characters, clipping, characters walking through objects, sliding across the ground, unnatural spinning, repetitive animations and long shots where nothing happens.
+
+8. VIDEO, AUDIO & CAPTIONS
+- Final video: 1080×1920, 9:16, 30 fps, MP4, exactly as long as the MP3.
+- Sound effects for: [list the sounds this story needs, e.g. footsteps, doors, alarms]. They must support the story and never be louder than the narrator.
+- No background music unless I explicitly approve it.
+- Synchronised English word-by-word captions based on the real MP3 timing, in a clean, readable style that doesn't cover important characters or actions.
+
+9. COMPLETE VOICEOVER SCRIPT
+The attached MP3 is the final voiceover. Use it for the exact timing, pauses and emphasis. Here is the complete script:
+[the complete script, word for word]
+
+10. WORKFLOW – WAIT FOR MY APPROVAL
+1. Stage A – Analysis: load the MP3, analyse its exact duration and create a complete timestamped storyboard. List all required characters, environments, objects and animations.
+2. Stage B – Preview images: create the 10 preview images from section 2 and show them to me. STOP HERE and wait for my explicit approval. I may ask for changes.
+3. Stage C – Short test: after my approval, create a polished 10–15 second test from the real story, with narration, moving characters and camera cuts. Show it to me.
+4. Stage D – Full animation: after I approve the test, produce all remaining scenes in final quality.
+5. Stage E – Final assembly: combine the animation, voiceover, sound effects and captions. Check the whole video for visual errors, wrong timing, missing shots, animation glitches and inconsistent characters before exporting the final MP4.
+
+11. PRODUCTION RULES
+- Do not render the complete video before I have approved the preview images.
+- Keep all source files organised and editable, and reuse existing characters, environments and assets where possible.
+- Use efficient render settings. Prioritise good storytelling over unnecessary visual complexity.
+- If something is technically difficult, explain the limitation and suggest a practical solution instead of silently skipping the scene.
+- Do not claim that something works until it has been tested.
+- Only original characters and worlds: no logos, watermarks or copyrighted characters.
+
+START NOW
+Begin with Stage A. Then create the 10 preview images, show them to me and wait for my explicit approval before you start the animation.

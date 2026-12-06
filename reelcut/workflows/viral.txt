@@ -1,0 +1,54 @@
+Make a viral 3D Roblox story Short (vertical 1080x1920) in the style of the channels pulling 80-170 million views a week (Gneef, studby): "In this world, ..." stories, a fast high-pitched narrator, blocky avatars, a cut about every second. Build it with the Town Story Engine in ~/tools/town-story-engine: read its CLAUDE.md, bounce/STORY_PIPELINE.md, bounce/STYLE.md, the make-town-video and town-story-scripts skills, and the house/*.py tools before doing anything. The finished reel bounce/clips/homework_deadline shows our working setup.
+
+SKILLS (load each when its step comes up): roblox-story-tailor (premise, script), roblox-narrator-voice (voice, pace, pitch), roblox-render-qa (test frames, final check), roblox-reference-breakdown (measure any reference or our render), gemini-watch (Gemini watches and listens to a video for you, since you can't hear).
+
+THE TARGET (measured from 10 viral references; hit these, then check them with measure_reel.py)
+- Format: the references run 122-137 s with 507-593 words; shorter is fine when I ask for it (length below).
+- Picture: {{fps}} fps, 1080x1920. Median shot about 1.0 s, 100% hard cuts (about 45-60 a minute; 85-125 in a 2-minute Short), no shot over 3 s. 82-97% of sentence starts land on a cut: the picture is locked to the narration. A slow push-in on nearly every shot; held poses with short eased moves between them.
+- Narration: 241-282 words a minute (4-5 words a second), one narrator reads every line (quotes too), pauses cut so speech fills 85-89% of the runtime, high-pitched cartoon delivery (median 179-212 Hz).
+- Story: line 1 is "In this world," (or "In this town,") + one impossible rule + its consequence, in 12 words or fewer. Line 2 begins "You see,". Then a quick list of gags that show the rule, then the story: a kid narrator, one friend, a deadline, a loophole found in the rule itself, and a last line that calls back to an early detail.
+- Look: 6-part blocky Roblox bodies (head, torso, two arms, two legs, no elbows or knees) with proper hair and detailed clothing textures (the engine's catalogue clothing; knit, denim, plaid, stripes); original flat drawn faces swapped whole per shot, 12-25 expressions per video, no lip sync; 7-20 sets with 20-60 props, built from simple parts, readable text on up to ~50 of them; cinematic light (warm key, soft fill, rim light, haze, bloom, a little focus blur), never flat grey.
+- Captions: one word at a time, white, heavy, centred, black outline, off the faces, spelled from the script (not from speech recognition: the references' auto-caption typos look cheap).
+- No hands or arms melting into bodies: run a no-clipping check on every pose so limbs clear the torso. This was the tutorial's worst first-draft flaw; its other fixes were flickering surfaces and falling 3D text.
+
+STEPS
+1. Story: with roblox-story-tailor and the tailoring below, pitch where anything is blank, then write the script. Count the words. Show me the title, the script and a one-line shot idea per sentence, and wait for my OK before voicing. If I give a script below, use it word for word and only flag lines the engine can't show.
+2. Voice:
+{{#eq voice "rant"}}   - Fish Audio voice "roblox rant" (reference_id 5355e61fa47849b4bac5a3417837eb58) on the free model s2.1-pro-free, exactly as the town prompt sets it up: provider fish in settings.json, key in keys.env (never print it), header model: s2.1-pro-free on every request. Never use OpenAI.
+   - Then still match the reference pace and pitch with the roblox-narrator-voice skill (speed-up without chipmunking).{{else}}   - Callan on Higgsfield text-to-speech (an ElevenLabs voice; the tutorial's pick after testing). Use the Higgsfield MCP generate_audio with the higgsfield-rules skill loaded first: find Callan with list_voices, estimate_audio_cost before generating, and tell me the credit cost and get my OK before the first generation of the session.
+   - Then follow the roblox-narrator-voice skill: cut the pauses and apply one plain speed-up that raises pitch and pace together (no pitch-preserving stretch). The tutorial took Callan from 147 Hz and 159 wpm raw to 198 Hz and 250 wpm with ~1.3-1.36x. Measure, don't guess: done when the narration is 241-282 words a minute and the median pitch sits in 179-212 Hz. If Higgsfield is unavailable, say so and fall back to Fish "roblox rant" on s2.1-pro-free (the town prompt's setup), never OpenAI. Free local voices (Kokoro, edge) are what the tutorial's failed first draft used.{{/eq}}
+   Re-time words with house/align_whisper.py <clip> --tail 1.5 and check every word it reports as guessed.
+3. Faces and cast: list the expressions the script needs (shock, smug, crying, furious, evil, pleasure, naughty, determined...) and make the missing ones the engine's way (new-character skill, assets/generated/faces). Original faces, not copied from the channels.
+4. Staging: plan.json via a tools/make_plan.py in the clip (start from house/example_make_plan.py). One shot per sentence or faster, each sentence start on a cut (82-97%), a push-in on each, a face swap whenever the feeling changes. make_video.py check <clip> must report 0 problems.
+5. Test frames: render only the beats you changed at low res (SEG=i bounce/run.py <clip>/story.py --fps 24 --res 540x960 --samples 8 --sheet-only --out <scratch dir>), then run the roblox-render-qa checklist on the sheets yourself (limb clipping, flicker, floating or falling text and props included) and fix what fails before any full render.
+6. Render at {{fps}} fps. house/render_all.py and the post step are written for 24 fps: add an --fps option that passes through to bounce/run.py, story_render.py and modal_render.py, and prove it on one beat (frame count = duration x {{fps}}, audio in sync) before the rest. {{fps}} fps costs about {{fps_ratio}}x the 24 fps render time.
+   A new story re-renders every beat, so use Modal (.venv/bin/python modal_render.py <clip> --no-post, profile jp-mak44, L4): tell me the estimate first (~55 GPU-s per 24 fps beat on L4, scale by fps). Small fixes stay local on the RTX 5070. Then story_render.py --only-post with the music.
+7. Audio: an instrumental bed 18 dB under the voice (the tutorial then lowered it 5 dB more; try --music-db 18 and 23 and ask me) from house/music_in_this_town.mp3 unless I give another, plus short sound effects on key picture beats (stamps, doors, cars). No repeated clicks: the tutorial had to remove its blink clicks.
+8. Check: measure_reel.py on out.mp4 and report each number next to its target; run gemini-watch on the final with the review prompt in the roblox-render-qa skill (pace, pitch, mix, anything that looks broken) and fix what it finds that you can confirm in frames. Look at a contact sheet yourself. You can't hear audio: give me the timestamps to listen to.
+
+DELIVER
+- Copy out.mp4 to ~/Videos/Roblox stories/<slug>/<slug>_vN.mp4 with a NEW file name every time (Reelcut shows a black preview when a file is overwritten). Make or point <slug>.reel's one clip at it (path, out and sourceDuration = its length; words empty, captions are burned in).
+- Reelcut: list_app_instances. If the window has unsaved edits, check them with get_app_state first, then app_backend_save and app_backend_open_file (never discard_unsaved). Screenshot to confirm the new length.
+- Never post or schedule unless I say so. When I do, ask if the date or time is ambiguous (times are EST) and confirm the posts in the scheduled list.
+- Give me 3 titles (curiosity, under 60 characters, no spoilers of the twist) and a caption with 5 hashtags.
+
+GOTCHAS
+- Run Python as ~/tools/town-story-engine/.venv/bin/python (3.12). Blender 5.0.1 in ~/tools/blender-dl (4.x fails). setup_check.py must say ALL READY.
+- Never pkill or pgrep -f a pattern that also appears in your own command. rm with a variable: "${VAR:?}".
+- You stay the orchestrator. Hand repetitive checks (per-shot frame checks, reference analysis) to Sonnet subagents with exact file paths and a pass/fail question each, so the session doesn't burn its usage limits.
+
+STORY TAILORING (what I want this one to be; anything blank is yours to decide, and you pitch me three options for it first)
+- Rule / premise: {{#if rule}}{{rule}}{{else}}pitch three "In this world," rules first, each with its consequence and the loophole it sets up; I pick one.{{/if}}
+- Story shape: {{#if storyType}}{{storyType.text}}{{else}}pitch it with the rule; say which shape each pitch is (heartfelt loophole, comedy chaos, underdog vs villain, mystery twist, karma).{{/if}}
+- Length: {{length}} s, about {{words}} words at ~4.2 words a second, about {{length}} shots.
+- Narrator: {{narrator.text}}
+{{#if cast}}- Cast and places: {{cast}}
+{{/if}}- Stakes / deadline: {{#if stakes}}{{stakes}}{{else}}yours: one person the narrator loves and a clock (leaving tomorrow, midnight reset, the test at 9).{{/if}}
+- Callback motif: {{#if motif}}{{motif}}{{else}}yours: one small repeatable picture planted early that comes back in the last line (like three flashlight blinks).{{/if}}
+{{#if endingType}}- Ending type: {{endingType.text}}
+{{/if}}{{#eq plug "textink"}}- Plug: one TextInk beat that is part of the plot, not an ad break ("...pasted it into Text Ink, and it came out in real handwriting!"), using the screen recordings in ~/Videos/TextInk clips/screen-recording spliced in with house/screen_splice.py as the town prompt does; the last line still lands the story, then "Text Ink dot C A."{{else}}{{#eq plug "custom"}}- Plug: {{#if plugText}}{{plugText}}{{else}}ask me what to plug{{/if}}. Make it part of the plot, never an ad break; the story's last line still wins.{{else}}- Plug: none. A pure story for a faceless story channel.{{/eq}}{{/eq}}
+{{#if ending}}- Ending / must-have lines: {{ending}}
+{{/if}}{{#if avoid}}- Avoid: {{avoid}}
+{{/if}}
+EXTRA GUIDANCE:{{#if extra}}
+{{extra}}{{/if}}

@@ -1,0 +1,240 @@
+id = "blockframe"
+title = "BlockFrame Roblox movie"
+order = 3
+builder = "blockframe"
+description = "The BlockFrame Academy route: story ideas, script, voice, the Master Prompt, then Claude Code makes the video with the BlockFrame Starter Kit in Blender, fixes, and posting text. Pick a step, tailor it once, and copy. Steps 1-4 and 7-8 go to ChatGPT or Claude; 0, 5 and 6 go to a fresh Claude Code session. The course prompt texts ship in reelcut/workflows/blockframe/ (private repo only)."
+
+# Each step's option text is the course prompt file it fills, relative to reelcut/workflows/blockframe/.
+[[fields]]
+id = "which"
+label = "Step"
+kind = "select"
+default = "video"
+
+[[fields.options]]
+id = "setup"
+label = "0 · Setup test (Claude Code)"
+text = "prompts/setup-test.md"
+
+[[fields.options]]
+id = "ideas"
+label = "1 · Story ideas (ChatGPT or Claude)"
+text = "prompts/story-ideas.md"
+
+[[fields.options]]
+id = "script"
+label = "2 · Voiceover script (same chat)"
+text = "prompts/voiceover-script.md"
+
+[[fields.options]]
+id = "voice"
+label = "3 · Voice design (ElevenLabs)"
+text = "prompts/voice-design.md"
+
+[[fields.options]]
+id = "master"
+label = "4 · Master Prompt (ChatGPT fills it in)"
+text = "prompts/master-prompt.md"
+
+[[fields.options]]
+id = "video"
+label = "5 · Make the video (Claude Code + kit)"
+text = "prompts/make-video.md"
+
+[[fields.options]]
+id = "fix"
+label = "6 · Fix scenes (Claude Code)"
+text = "prompts/fix-scene.md"
+
+[[fields.options]]
+id = "publish"
+label = "7 · Captions, titles, tags"
+text = "prompts/publish.md"
+
+[[fields.options]]
+id = "thumb"
+label = "8 · Custom thumbnail (image AI)"
+text = "prompts/thumbnail.md"
+
+[[fields]]
+id = "idea"
+label = "Idea or hook"
+kind = "text"
+placeholder = "Idea or hook: In this town, everyone gets a robot on their 10th birthday. Except me."
+
+[[fields]]
+id = "genre"
+label = "Genre"
+kind = "select"
+default = ""
+
+[[fields.options]]
+id = ""
+label = "Any genre"
+
+[[fields.options]]
+id = "mystery"
+label = "Mystery"
+
+[[fields.options]]
+id = "comedy"
+label = "Comedy"
+
+[[fields.options]]
+id = "adventure"
+label = "Adventure"
+
+[[fields.options]]
+id = "emotional"
+label = "Emotional"
+
+[[fields.options]]
+id = "horror"
+label = "Light horror (spooky-fun)"
+
+[[fields]]
+id = "world"
+label = "World"
+kind = "select"
+default = ""
+
+[[fields.options]]
+id = ""
+label = "Let it pick"
+
+[[fields.options]]
+id = "street"
+label = "Suburban street (kit)"
+
+[[fields.options]]
+id = "city"
+label = "City (kit)"
+
+[[fields.options]]
+id = "candyland"
+label = "Candyland"
+
+[[fields.options]]
+id = "sky-islands"
+label = "Sky Islands"
+
+[[fields.options]]
+id = "underwater-city"
+label = "Underwater City"
+
+[[fields.options]]
+id = "lava-island"
+label = "Lava Island"
+
+[[fields.options]]
+id = "moon-base"
+label = "Moon Base"
+
+[[fields.options]]
+id = "pirate-cove"
+label = "Pirate Cove"
+
+[[fields]]
+id = "length"
+label = "Length (s)"
+kind = "number"
+default = 120
+min = 15
+max = 300
+
+[[fields]]
+id = "narrator"
+label = "Narrator"
+kind = "select"
+default = "first"
+
+[[fields.options]]
+id = "first"
+label = "First person"
+text = "first person (the main character tells the story)"
+
+[[fields.options]]
+id = "second"
+label = "Second person"
+text = "second person (\"you\", so viewers feel inside the story)"
+
+[[fields.options]]
+id = "third"
+label = "Third person"
+text = "third person, about the main character"
+
+[[fields]]
+id = "ending"
+label = "Ending"
+kind = "select"
+default = "complete"
+
+[[fields.options]]
+id = "complete"
+label = "Complete ending"
+text = "a complete ending with a satisfying payoff that answers the main question"
+
+[[fields.options]]
+id = "cliffhanger"
+label = "Cliffhanger"
+text = "a cliffhanger for part 2: stop on a moment that gives viewers a real reason to come back"
+
+[[fields]]
+id = "mp3"
+label = "MP3"
+kind = "text"
+placeholder = "Voiceover path (blank: made later)"
+
+[[fields]]
+id = "cast"
+label = "Cast (pack design prompts are pasted in word for word)"
+kind = "multi"
+default = ""
+
+[[fields.options]]
+id = "jake"
+label = "Jake"
+
+[[fields.options]]
+id = "mia"
+label = "Mia"
+
+[[fields.options]]
+id = "zombie"
+label = "Zombie"
+
+[[fields.options]]
+id = "explorer"
+label = "Explorer"
+
+[[fields.options]]
+id = "tycoon"
+label = "Tycoon"
+
+[[fields.options]]
+id = "robot"
+label = "Robot Buddy"
+
+[[fields]]
+id = "otherCast"
+label = "Other characters"
+kind = "text"
+placeholder = "Other characters (optional): Grandpa Joe, 70, grey beard, green cardigan"
+
+[[fields]]
+id = "fixes"
+label = "What's wrong (step 6)"
+kind = "multi"
+# options come from blockframe/prompts/fixes.txt at run time
+
+[[fields]]
+id = "script"
+label = "Voiceover script"
+kind = "textarea"
+placeholder = "Voiceover script, once you have it (one sentence per line)"
+
+[[fields]]
+id = "extra"
+label = "Extra guidance"
+kind = "textarea"
+placeholder = "Extra guidance (optional): the filled-in Master Prompt from ChatGPT, scene numbers to fix, mood, must-have lines"

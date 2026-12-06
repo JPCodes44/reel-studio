@@ -1,0 +1,1 @@
+City (the starter kit's ready-made city: pipeline/environment/city.py). Tall blocky buildings with lit window grids, wide streets, crossings, street lamps and traffic; daytime sunny or night with glowing windows, bloom and light haze depending on the story. Keep exactly this style, layout, colours and lighting in every scene.
