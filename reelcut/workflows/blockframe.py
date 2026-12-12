@@ -51,7 +51,7 @@ def fix_options(read: Reader) -> list[Option]:
 def missing_notice(rel: str) -> str:
     return (f"BlockFrame prompt file blockframe/{rel} is missing from Reel Studio.\n\n"
             f"Copy the course files in again: {SOURCE_DIR}/prompts, cast and worlds go into "
-            "reelcut/workflows/blockframe/ in the reelcut-py repo (a private repo).")
+            "reelcut/workflows/blockframe/ in the reel-studio repo.")
 
 
 def js_round(x: float) -> int:
