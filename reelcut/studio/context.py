@@ -20,7 +20,7 @@ from .performance import latest, load_log, suggest_slots
 from .results import median_views, per_post, top_hooks
 from .schedule import load_schedule
 from .spec import PLATFORMS, ReelSpec, load_spec
-from .workspace import atomic_write, reel_dir, slugs
+from .workspace import atomic_write, media_dir, reel_dir, slugs
 
 TRANSCRIPT_WORDS = 60
 
@@ -129,9 +129,10 @@ def _platforms() -> str:
 
 def _media(root: Path) -> str:
     files = media_files(root)
+    where = f"The media folder (`media/` in this pack) is `{media_dir(root)}`: spec `file` paths are relative to it.\n"
     if not files:
-        return "media/ is empty: ask the user to add clips, music and images.\n"
-    lines = ["| file | kind | length | size | words |", "| --- | --- | --- | --- | --- |"]
+        return where + "\nIt is empty: ask the user to add clips, music and images.\n"
+    lines = [where, "| file | kind | length | size | words |", "| --- | --- | --- | --- | --- |"]
     transcripts = []
     for p in files:
         item = media_item(root, p)

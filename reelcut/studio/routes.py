@@ -33,6 +33,7 @@ GetHandler = Callable[[App, dict[str, str]], "dict[str, Any] | FileReply"]
 PostHandler = Callable[[App, dict[str, Any]], dict[str, Any]]
 GET: dict[str, GetHandler] = {}
 POST: dict[str, PostHandler] = {}
+BODY_LIMIT: dict[str, int] = {}  # routes that take more than app.MAX_BODY (a picture dropped into the window)
 
 
 def get(path: str) -> Callable[[GetHandler], GetHandler]:

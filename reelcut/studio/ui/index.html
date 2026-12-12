@@ -16,8 +16,19 @@
     <button data-view="results">Results</button>
     <button data-view="media">Media</button>
     <button data-view="workflows">Workflows</button>
+    <button data-view="storyboards">Storyboards</button>
   </nav>
   <div class="spacer"></div>
+  <button id="modal" class="hf" hidden>
+    <span class="hf-name">Modal</span>
+    <span class="hf-bar"><i></i></span>
+    <span class="hf-num"></span>
+  </button>
+  <button id="hf" class="hf" hidden>
+    <span class="hf-name">Higgsfield</span>
+    <span class="hf-bar"><i></i></span>
+    <span class="hf-num"></span>
+  </button>
   <span id="jobs" class="muted small"></span>
 </header>
 <main>
@@ -26,14 +37,18 @@
   <section class="view" id="view-results"><div class="empty-page">Results arrive with a later update.</div></section>
   <section class="view" id="view-media"><div class="empty-page">Media arrives with a later update.</div></section>
   <section class="view" id="view-workflows"><div class="empty-page">Workflows arrive with a later update.</div></section>
+  <section class="view" id="view-storyboards"></section>
 </main>
 <div id="toast"></div>
 <script src="/ui/app.js"></script>
 <!-- page scripts -->
+<script src="/boot/media.js"></script>
 <script src="/ui/reels.js"></script>
 <script src="/ui/media.js"></script>
 <script src="/ui/schedule.js"></script>
 <script src="/ui/results.js"></script>
 <script src="/ui/workflows.js"></script>
+<script src="/ui/storyboards.js"></script>
+<script src="/ui/bridge.js"></script>
 </body>
 </html>

@@ -1,0 +1,2 @@
+{"label": "2D characters in a 3D world", "group": "Look",
+ "prompt": "Look: flat 2D stick characters that always face the camera, inside a real 3D set. The set's light, shadows and blur fall on the characters too, and the camera never stops moving. Faces, hands and expressions are drawn with code; only costumes, hats and props are generated images."}

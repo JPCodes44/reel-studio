@@ -1,10 +1,9 @@
 """The BlockFrame card: fills the course's own prompt files. A port of fillPrompt in the old app's
 BlockFrameWorkflow.js.
 
-The prompt texts are the user's purchased BlockFrame Academy material, copied into blockframe/
-next to this file (prompts/*.md, prompts/fixes.txt, prompts/production-template.txt, cast/<id>.md,
-worlds/<id>.md) from ~/.claude/skills/blockframe-video/. That is acceptable only because the
-JPCodes44/reelcut-py repo is private: keep it private.
+The prompt texts are the owner's BlockFrame material, copied into blockframe/ next to this file
+(prompts/*.md, prompts/fixes.txt, prompts/production-template.txt, cast/<id>.md, worlds/<id>.md)
+from ~/.claude/skills/blockframe-video/.
 """
 
 from __future__ import annotations

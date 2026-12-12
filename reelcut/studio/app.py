@@ -26,11 +26,11 @@ from pydantic import ValidationError
 
 from ..export import ExportError
 from ..media import MediaError
-from . import routes, workspace
+from . import probecache, routes, workspace
 from .jobs import Jobs
 from .routes import App, FileReply
 
-PAGE_MODULES: tuple[str, ...] = ("api_reels", "api_media", "api_schedule", "api_results", "api_workflows")  # page API modules, imported for their route registrations
+PAGE_MODULES: tuple[str, ...] = ("api_reels", "api_media", "api_download", "api_schedule", "api_results", "api_workflows", "api_storyboards", "api_higgsfield", "api_ui")  # page API modules, imported for their route registrations
 IDLE_SHUTDOWN_S = 30 * 60  # the UI pings every 30 s; with no window open the server exits
 THEME_FILE = Path.home() / ".local/state/omarchy/current/theme/colors.toml"
 ICON = Path(__file__).resolve().parents[2] / "assets/icon.png"
@@ -212,7 +212,7 @@ def make_handler(app: App) -> type[BaseHTTPRequestHandler]:
                 length = int(self.headers.get("Content-Length") or 0)
                 if length < 0:
                     raise ValueError("bad Content-Length")
-                if length > MAX_BODY:
+                if length > routes.BODY_LIMIT.get(path, MAX_BODY):
                     raise ValueError("request too large")
                 body = json.loads(self.rfile.read(length) or b"{}")
                 if not isinstance(body, dict):
@@ -250,6 +250,16 @@ def serve(root: Path, port: int) -> None:
     except OSError as e:
         print(f"reelcut: could not write AGENTS.md: {e}", file=sys.stderr)
     httpd, app = make_server(root, port)
+    probecache.persist(root / ".cache/probe.json")
+
+    def warm() -> None:  # probe new media now, so the Media list is ready when it is first opened
+        try:
+            from .api_media import list_media
+            list_media(app, {})
+        except Exception as e:  # noqa: BLE001 - only a head start
+            print(f"reelcut: could not read the media folder ahead of time: {e}", file=sys.stderr)
+
+    threading.Thread(target=warm, daemon=True).start()
 
     def watchdog() -> None:
         while True:

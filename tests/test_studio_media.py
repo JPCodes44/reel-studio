@@ -342,3 +342,88 @@ def test_transcribe_reel_with_a_link_outside_media(ws, tmp_path, media):
     (folder / "spec.json").write_text(json.dumps({"title": "Demo", "clips": [{"file": "link.mp4", "end": 2.0}]}))
     with pytest.raises(ValueError, match="not inside media"):  # refused while converting the reel
         words.transcribe_reel(ws, "demo", load_settings(ws), run=FakeRun())
+
+
+def test_media_folder_is_videos_for_the_default_workspace(tmp_path, monkeypatch):
+    from pathlib import Path
+
+    from reelcut.studio import workspace
+
+    home = tmp_path / "home"
+    (home / "Videos").mkdir(parents=True)
+    root = home / "ReelStudio"
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: home))
+    assert workspace.media_dir(root) == root / "media"  # a workspace named with REELCUT_HOME keeps its own media/
+    monkeypatch.delenv("REELCUT_HOME")
+    assert workspace.media_dir(root) == home / "Videos"
+    (home / "Videos/a.mp4").write_bytes(b"x")
+    assert workspace.media_path(root, "a.mp4") == home / "Videos/a.mp4"
+    with pytest.raises(workspace.WorkspaceError):
+        workspace.media_path(root, "../ReelStudio/settings.json")
+    monkeypatch.setenv("REELCUT_MEDIA", str(tmp_path / "elsewhere"))
+    assert workspace.media_dir(root) == tmp_path / "elsewhere"
+
+
+def test_media_file_route_serves_videos_and_photos_only(ws, client):
+    status, body = client.get("/media/file?rel=photo.png")
+    assert status == 200 and body[:4] == b"\x89PNG"
+    assert client.get("/media/file?rel=landscape.mp4")[0] == 200
+    (ws / "media/notes.txt").write_text("private")
+    for rel in ("notes.txt", "ghost.mp4", "../settings.json", ""):
+        assert client.get(f"/media/file?rel={rel}")[0] == 400
+
+
+def test_sidebar_is_newest_first():
+    items = [{"rel": r, "kind": "reel", "duration": None, "thumb": None, "audio": None, "modified": m}
+             for r, m in (("a.reel", 10.0), ("c.reel", 30.0), ("b.reel", 20.0))]
+    assert [f["rel"] for f in api_media.sidebar_items(items)] == ["c.reel", "b.reel", "a.reel"]
+
+
+def test_sounds_are_the_audio_files_newest_first(ws, client):
+    items = [{"rel": r, "kind": k, "duration": 3.0, "thumb": None, "audio": True, "modified": m}
+             for r, k, m in (("a.mp3", "audio", 10.0), ("v.mp4", "video", 40.0), ("b.wav", "audio", 30.0))]
+    assert [f["rel"] for f in api_media.sound_items(items)] == ["b.wav", "a.mp3"]
+    assert not [f for f in api_media.sidebar_items(items) if f["rel"] != "v.mp4"]
+    _, data = client.get("/api/media")
+    assert {f["rel"] for f in data["sounds"]} == {f["rel"] for f in data["files"] if f["kind"] == "audio"}
+
+
+def test_storyboard_reels_show_in_media(studio):
+    board = studio / "storyboards/my-board"
+    (board / "clips").mkdir(parents=True)
+    (board / "final-cut.mp4").write_bytes(b"one")
+    (board / "clips/scene-1.mp4").write_bytes(b"clip")
+    api_media.link_storyboard_videos(studio)
+    rels = [api_media.media_rel(studio, p) for p in api_media.media_files(studio)]
+    assert "storyboards/my-board/final-cut.mp4" in rels
+    assert not any("scene-1" in r for r in rels)  # only finished reels, never the scene clips
+    (board / "final-cut.mp4").unlink()
+    (board / "final-cut.mp4").write_bytes(b"a new cut")  # rebuilt as a new file: Media follows
+    api_media.link_storyboard_videos(studio)
+    assert (api_media.media_dir(studio) / "storyboards/my-board/final-cut.mp4").read_bytes() == b"a new cut"
+
+
+def test_remix_results_show_in_media(studio):
+    remix = studio / "storyboards/my-board/remix"
+    (remix / "watch").mkdir(parents=True)
+    (remix / "genjutsu-1080p.mp4").write_bytes(b"result")
+    (remix / "source-cut.mp4").write_bytes(b"cut")
+    (remix / "watch/small.mp4").write_bytes(b"small")
+    api_media.link_storyboard_videos(studio)
+    rels = [api_media.media_rel(studio, p) for p in api_media.media_files(studio)]
+    assert "storyboards/my-board/remix/genjutsu-1080p.mp4" in rels
+    assert not any("source-cut" in r or "small" in r for r in rels)  # the cut it was made from and work files stay out
+
+
+def test_scrub_copy_has_only_keyframes(ws):
+    from reelcut.studio.thumbs import make_scrub
+
+    out = make_scrub(ws, ws / "media/portrait.mp4")
+    probe = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v", "-show_entries", "frame=key_frame", "-of", "csv=p=0", str(out)],
+                           capture_output=True, text=True, check=True).stdout.split()
+    assert len(probe) > 5 and set(probe) == {"1"}  # any frame shows without decoding the ones before it
+    streams = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=codec_type", "-of", "csv=p=0", str(out)],
+                             capture_output=True, text=True, check=True).stdout.split()
+    assert streams == ["video"]
+    assert make_scrub(ws, ws / "media/portrait.mp4", run=lambda *a, **k: pytest.fail("made twice")) == out
+    assert make_scrub(ws, ws / "media/photo.png") is None

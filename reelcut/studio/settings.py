@@ -64,14 +64,54 @@ class PostizSettings(BaseModel):
         return v
 
 
+def _https(v: str, what: str) -> str:
+    v = v.strip().rstrip("/")
+    if not v:
+        return v
+    try:
+        parts = urllib.parse.urlsplit(v)
+        host, _ = parts.hostname, parts.port
+    except ValueError:
+        raise ValueError(f"that isn't a valid {what} address") from None
+    if parts.scheme != "https" or not host or parts.username is not None or parts.password is not None:
+        raise ValueError(f"the {what} address must start with https:// and hold no user name or password")
+    return v
+
+
+class InstagramAccount(BaseModel):
+    """The account direct posts go out as. The token posts as you: settings.json is mode 600."""
+    model_config = ConfigDict(extra="ignore")
+
+    token: str = ""
+    user_id: str = ""
+    username: str = ""
+    issued: str = ""  # when the token was made or last renewed (UTC, ISO)
+
+
+class DirectSettings(BaseModel):
+    """Posting without a service in between, the old Reelcut's way (direct.py)."""
+    model_config = ConfigDict(extra="ignore")
+
+    instagram: InstagramAccount = Field(default_factory=InstagramAccount)
+    scheduler_url: str = ""  # Reelcut's scheduler backend, https://<deployment>.convex.cloud
+    scheduler_key: str = ""
+
+    @field_validator("scheduler_url")
+    @classmethod
+    def _url(cls, v: str) -> str:
+        return _https(v, "scheduler")
+
+
 class Settings(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
     postiz: PostizSettings = Field(default_factory=PostizSettings)
+    direct: DirectSettings = Field(default_factory=DirectSettings)
     default_platforms: list[Platform] = Field(default_factory=lambda: ["instagram"])
     slots: list[str] = Field(default_factory=lambda: ["09:00", "12:30", "19:00"])
     whisper_model: str = ""  # empty = discover (WHISPER_CANDIDATES)
     whisper_language: str = "auto"
+    modal_limit: float = Field(default=30.0, gt=0)  # dollars a month the header's Modal meter fills against (Modal's free credit)
 
     @field_validator("slots")
     @classmethod

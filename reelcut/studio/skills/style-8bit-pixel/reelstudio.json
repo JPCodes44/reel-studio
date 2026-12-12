@@ -1,0 +1,2 @@
+{"label": "8-bit pixel animation", "group": "Look",
+ "prompt": "Look: original 8-bit pixel animation drawn entirely with code, no image generation. A low internal resolution (about 270 x 480) scaled up with nearest-neighbour, one limited palette, and simple cutaways that make the mechanism easy to follow."}

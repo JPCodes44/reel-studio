@@ -1,0 +1,12 @@
+{
+ "label": "BlockFrame Roblox movie",
+ "group": "Production",
+ "prompt": "Produce this storyboard as a BlockFrame Roblox movie: the BlockFrame Starter Kit in Blender, voiceover as the master timeline, approval gates (cast, previews, short test, full render), then into Reelcut.",
+ "workflow": {
+  "id": "blockframe",
+  "field": "extra",
+  "values": {
+   "which": "video"
+  }
+ }
+}

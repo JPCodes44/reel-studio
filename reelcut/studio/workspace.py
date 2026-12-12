@@ -44,11 +44,25 @@ def slugs(root: Path) -> list[str]:
     return sorted(p.name for p in base.iterdir() if SLUG.fullmatch(p.name) and (p / "spec.json").is_file())
 
 
+def media_dir(root: Path) -> Path:
+    """The media folder: $REELCUT_MEDIA when set, else ~/Videos for the default workspace, else <root>/media.
+
+    A workspace named with $REELCUT_HOME keeps its own media/ folder, so it stays self-contained.
+    """
+    env = os.environ.get("REELCUT_MEDIA")
+    if env:
+        return Path(env).expanduser().resolve()
+    videos = Path.home() / "Videos"
+    if not os.environ.get("REELCUT_HOME") and videos.is_dir():
+        return videos.resolve()
+    return (root / "media").resolve()
+
+
 def media_path(root: Path, rel: str) -> Path:
-    """A file under media/, given relative to it. Paths that climb out of media/ are refused."""
+    """A file under the media folder, given relative to it. Paths that climb out of it are refused."""
     if not isinstance(rel, str) or not rel.strip():
         raise WorkspaceError("media file name is empty")
-    base = (root / "media").resolve()
+    base = media_dir(root)
     target = (base / rel).resolve()
     if base not in target.parents:
         raise WorkspaceError(f"{rel!r} is not inside media/")
@@ -56,7 +70,7 @@ def media_path(root: Path, rel: str) -> Path:
 
 
 def media_rel(root: Path, path: Path) -> str:
-    return path.resolve().relative_to((root / "media").resolve()).as_posix()
+    return path.resolve().relative_to(media_dir(root)).as_posix()
 
 
 def atomic_write(path: Path, text: str, mode: int = 0o644) -> None:

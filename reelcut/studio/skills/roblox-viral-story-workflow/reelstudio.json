@@ -1,0 +1,9 @@
+{
+ "label": "Viral Roblox story",
+ "group": "Production",
+ "prompt": "Produce this storyboard as a viral Roblox story Short in the Town Story Engine: \"In this world\" hook, a cut every second, a fast high-pitched narrator, flat drawn faces, slow push-ins, one-word captions, checked against the measured numbers and by Gemini.",
+ "workflow": {
+  "id": "viral",
+  "field": "extra"
+ }
+}

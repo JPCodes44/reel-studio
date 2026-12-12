@@ -21,7 +21,7 @@ def test_pack_on_an_empty_workspace(studio):
                     "## What performed", "## Existing reels"):
         assert heading in pack, heading
     assert f"`{REELCUT} lint <slug>`" in pack
-    assert "No notes yet" in pack and "media/ is empty" in pack and "Nothing logged yet" in pack
+    assert "No notes yet" in pack and "It is empty: ask the user" in pack and "Nothing logged yet" in pack
     schema = pack.split("## Reel spec JSON schema", 1)[1].split("```json", 1)[1].split("```", 1)[0]
     assert "clips" in json.loads(schema)["properties"]
     assert "| tiktok | 600 s | 2200 |" in pack

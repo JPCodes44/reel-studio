@@ -1,6 +1,6 @@
 """schedule.json: planned posts. One entry is one reel at one time, on one or more platforms.
 
-Statuses: planned (not sent anywhere), queued (Postiz has it for later), posted, failed (the last
+Statuses: planned (not sent anywhere), queued (Postiz or Reelcut's scheduler has it for later), posted, failed (the last
 send went wrong; `error` says why, and it can be sent again). Times are local, minute precision.
 """
 
@@ -18,8 +18,8 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from . import postiz
-from .settings import load_settings
+from . import direct, postiz
+from .settings import load_settings, save_settings
 from .spec import Platform, caption_text, load_spec
 from .workspace import atomic_write, check_slug, reel_dir
 
@@ -54,10 +54,12 @@ class ScheduleEntry(BaseModel):
     platforms: list[Platform] = Field(min_length=1)
     when: str
     status: Status = "planned"
-    channel: Literal["postiz", "manual"] = "postiz"
+    channel: Literal["postiz", "manual", "direct"] = "postiz"
     note: str = ""
     error: str = ""
     postiz: list[PostizPost] = Field(default_factory=list)
+    direct_id: str = ""  # the post's id in Reelcut's scheduler while it waits there (channel "direct")
+    link: str = ""  # where the post is, once a direct post is out
     events: list[dict[str, str]] = Field(default_factory=list)
 
     @field_validator("slug")
@@ -205,6 +207,10 @@ def _in_postiz(entry: ScheduleEntry) -> bool:
     return entry.status == "queued" and bool(entry.postiz)
 
 
+def _in_scheduler(entry: ScheduleEntry) -> bool:
+    return entry.status == "queued" and bool(entry.direct_id)
+
+
 def apply_update(entry: ScheduleEntry, changes: dict[str, Any], *, clock: Clock | None = None) -> ScheduleEntry:
     unknown = set(changes) - set(EDITABLE)
     if unknown:
@@ -215,6 +221,8 @@ def apply_update(entry: ScheduleEntry, changes: dict[str, Any], *, clock: Clock 
     moving = {"when", "platforms", "channel"} & set(changes)
     if _in_postiz(entry) and (moving or status == "planned"):
         raise ValueError("This post is queued in Postiz: cancel it there first, then change it")
+    if _in_scheduler(entry) and (moving or status == "planned"):
+        raise ValueError("This post is queued to go out by itself: remove it, then plan it again to change it")
     now = (clock or dt.datetime.now)()
     data = entry.model_dump()
     data.update({k: v for k, v in changes.items() if k != "status"})
@@ -272,6 +280,103 @@ def send_to_postiz(root: Path, entry: ScheduleEntry, *, now: bool = False, clien
     return out
 
 
+def send_direct(root: Path, entry: ScheduleEntry, *, now: bool = False, instagram: direct.Instagram | None = None,
+                scheduler: direct.Scheduler | None = None, clock: Clock | None = None,
+                progress: Callable[[str], None] | None = None) -> ScheduleEntry:
+    """Posts the render straight to Instagram now, or hands it to Reelcut's scheduler for `entry.when`.
+
+    Like send_to_postiz: returns an updated copy to save; Instagram and scheduler problems don't
+    raise, the copy is "failed" with the reason in `error`.
+    """
+    if _in_postiz(entry) or _in_scheduler(entry):
+        raise ValueError("This post is already queued")
+    if entry.status == "posted":
+        raise ValueError("This post is already posted")
+    spec_path = _reel_spec_path(root, entry.slug)
+    video = spec_path.parent / "out/reel.mp4"
+    spec = load_spec(spec_path)
+    current = (clock or dt.datetime.now)().replace(second=0, microsecond=0)
+    out = entry.model_copy(deep=True)
+    try:
+        other = [p for p in entry.platforms if p not in direct.PLATFORMS]
+        if other:
+            raise direct.DirectError(f"Direct posting is Instagram only: take {', '.join(other)} off this post, "
+                                     "or send it another way")
+        if not video.is_file():
+            raise direct.DirectError("Render the reel first")
+        if video.stat().st_mtime < spec_path.stat().st_mtime:
+            raise direct.DirectError("The reel changed after its last render: render again before sending")
+        settings = load_settings(root)
+        account = settings.direct.instagram
+        if instagram is None and scheduler is None:  # real sends keep the token from running out
+            renewed = direct.refreshed(account)
+            if renewed:
+                settings.direct.instagram = account = renewed
+                save_settings(root, settings)
+        if now:
+            ig = instagram or direct.Instagram(account)
+            out.link = ig.publish(video, caption_text(spec), progress)
+            account = ig.account
+        else:
+            when = dt.datetime.fromisoformat(entry.when)
+            if when <= current:
+                raise direct.DirectError("That time has passed: pick a later one, or post it now")
+            if when - current > direct.MAX_AHEAD:
+                raise direct.DirectError("The scheduler takes posts up to 75 days ahead")
+            backend = scheduler or direct.Scheduler(settings.direct)
+            if entry.direct_id:  # an earlier try that failed there: don't leave it behind
+                with contextlib.suppress(direct.DirectError):
+                    backend.remove(entry.direct_id)
+                out.direct_id = ""
+            post = backend.schedule(video, spec.title, caption_text(spec), when, account, progress)
+            out.direct_id = str(post["id"])
+    except direct.DirectError as e:
+        out.status, out.error = "failed", str(e)
+        add_event(out, f"Direct: {e}", current)
+        return out
+    # Instagram or the scheduler has it by now: nothing below may raise.
+    out.channel, out.error = "direct", ""
+    who = f" as @{account.username}" if account.username else ""
+    if now:
+        out.status, out.when = "posted", minutes(current)
+        add_event(out, f"Posted to Instagram{who}", current)
+    else:
+        out.status = "queued"
+        add_event(out, f"Queued for Instagram{who}: it posts even if Reel Studio is closed", current)
+    return out
+
+
+def sync_direct(root: Path, *, scheduler: direct.Scheduler | None = None, clock: Clock | None = None) -> bool:
+    """Asks the scheduler what became of the posts waiting there and records it. True when something changed."""
+    if not any(_in_scheduler(e) for e in load_schedule(root)):
+        return False
+    posts = {str(p.get("id")): p for p in (scheduler or direct.Scheduler(load_settings(root).direct)).posts()}
+    now = (clock or dt.datetime.now)()
+    changed: list[str] = []
+
+    def fn(entries: list[ScheduleEntry]) -> list[ScheduleEntry]:
+        for e in entries:
+            post = posts.get(e.direct_id) if _in_scheduler(e) else None
+            state = post.get("status") if post else None
+            if state == "published":
+                e.status, e.error, e.direct_id = "posted", "", ""
+                e.link = str(post.get("permalink") or "")
+                add_event(e, "Posted to Instagram by the scheduler", now)
+            elif state == "failed":
+                e.status, e.error = "failed", str(post.get("error") or "the scheduler couldn't post it")
+                add_event(e, f"Direct: {e.error}", now)
+            elif state == "cancelled" or (post is None and _in_scheduler(e)):
+                e.status, e.direct_id = "planned", ""
+                add_event(e, "No longer in the scheduler: back to planned", now)
+            else:
+                continue
+            changed.append(e.id)
+        return entries
+
+    update_schedule(root, fn)
+    return bool(changed)
+
+
 def cancel_in_postiz(root: Path, entry: ScheduleEntry, *, client: postiz.Client | None = None,
                      clock: Clock | None = None,
                      on_deleted: Callable[[PostizPost], None] | None = None) -> ScheduleEntry:
@@ -296,8 +401,8 @@ def cancel_in_postiz(root: Path, entry: ScheduleEntry, *, client: postiz.Client 
 
 
 def cancel_and_remove(root: Path, entry_id: str, *, client: postiz.Client | None = None,
-                      clock: Clock | None = None) -> ScheduleEntry:
-    """Removes a scheduled post, cancelling its queued Postiz posts first.
+                      scheduler: direct.Scheduler | None = None, clock: Clock | None = None) -> ScheduleEntry:
+    """Removes a scheduled post, cancelling its queued Postiz posts (or its post in Reelcut's scheduler) first.
 
     Each cancelled post id is dropped from the stored entry as it goes, so if a later cancel fails
     (PostizError) the entry stays, listing only what is still queued, and removing it can be retried.
@@ -313,5 +418,7 @@ def cancel_and_remove(root: Path, entry_id: str, *, client: postiz.Client | None
                 return entries
             update_schedule(root, fn)
         cancel_in_postiz(root, entry, client=client, clock=clock, on_deleted=forget)
+    if entry.direct_id and entry.status in ("queued", "failed"):
+        (scheduler or direct.Scheduler(load_settings(root).direct)).remove(entry.direct_id)  # DirectError keeps the entry
     remove_entry(root, entry_id)
     return entry

@@ -1,0 +1,9 @@
+{
+ "label": "Town story",
+ "group": "Production",
+ "prompt": "Produce this storyboard as an \"In this town\" story reel in the Town Story Engine (Blender) with the house settings: roblox rant narrator, the chant, the In this town music, fast local renders and Modal for full ones.",
+ "workflow": {
+  "id": "town",
+  "field": "story"
+ }
+}

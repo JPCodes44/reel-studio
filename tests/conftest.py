@@ -53,6 +53,10 @@ def media(tmp_path_factory) -> dict[str, str]:
 def _isolated_studio(tmp_path, monkeypatch):
     """Every test gets its own Reel Studio workspace and no network: nothing touches ~/ReelStudio or posts live."""
     monkeypatch.setenv("REELCUT_HOME", str(tmp_path / "studio-home"))
+    monkeypatch.setenv("REELCUT_AGENTS_HOME", str(tmp_path / "agents-home"))  # skills are never linked into the real home
+    monkeypatch.setattr("reelcut.studio.direct.OLD_CONFIG", tmp_path / "old-reelcut")  # never the real accounts
+    monkeypatch.setattr("reelcut.studio.higgsfield.ACCOUNT", tmp_path / "old-reelcut/higgsfield.json")
+    monkeypatch.setattr("reelcut.studio.modalusage.CONFIG", tmp_path / "no-modal.toml")  # never the real Modal account
 
     def no_network(*args, **kwargs):
         raise AssertionError("tests must not use the network")

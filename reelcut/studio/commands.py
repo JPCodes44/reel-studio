@@ -37,8 +37,19 @@ def add_parsers(sub) -> None:
     p.add_argument("--db", type=float, default=-35.0, help="silence threshold in dB")
     p.add_argument("--min", type=float, default=0.4, help="shortest silence in seconds")
 
+    p = sub.add_parser("remix-finish", help="put a Genjutsu remix back on the reel's clock: sync its beats, smooth it with RIFE, "
+                                            "the reel's frame rate, length and sound")
+    p.add_argument("reel", help="the reel that was remixed (the source cut)")
+    p.add_argument("result", help="the remix to finish (Genjutsu's result, or an upscaled copy)")
+    p.add_argument("-o", "--out", required=True, help="where to write the finished MP4")
+    p.add_argument("--no-smooth", action="store_true", help="sync only, no RIFE in-between frames (for an upscaled copy)")
+    p.add_argument("--json", action="store_true", help="print one JSON line")
+
     p = sub.add_parser("app", help="run the Reel Studio window server (127.0.0.1)")
     p.add_argument("--port", type=int, default=8766)
+
+    p = sub.add_parser("mcp", help="Reel Studio as an MCP server on stdin/stdout, for Claude Code, Codex and other agents")
+    p.add_argument("--port", type=int, default=8766, help="where Reel Studio runs (started here when it isn't)")
 
     p = sub.add_parser("log", help="record a posted reel's numbers in performance/log.jsonl")
     p.add_argument("slug")
@@ -57,16 +68,21 @@ def add_parsers(sub) -> None:
     q.add_argument("--platform", action="append", choices=PLATFORMS, dest="platforms",
                    help="repeat for several (default: the reel's platform)")
     q.add_argument("--manual", action="store_true", help="you post it yourself, not through Postiz")
+    q.add_argument("--via", choices=["direct", "postiz"],
+                   help="direct: straight to Instagram (default once an account is connected); postiz: through Postiz")
     q.add_argument("--note", default="")
     ssub.add_parser("list", help="show planned posts")
     q = ssub.add_parser("remove", help="remove a planned post (cancels it in Postiz when queued there)")
     q.add_argument("id")
 
-    p = sub.add_parser("post", help="send a rendered reel through Postiz now, or for later with --when")
+    p = sub.add_parser("post", help="send a rendered reel now, or for later with --when: straight to Instagram "
+                                    "once an account is connected, else through Postiz")
     p.add_argument("slug")
     p.add_argument("--platform", action="append", choices=PLATFORMS, dest="platforms",
                    help="repeat for several (default: the reel's platform)")
     p.add_argument("--when", help="YYYY-MM-DDTHH:MM, local time (default: post now)")
+    p.add_argument("--via", choices=["direct", "postiz"], help="how it goes out (default: direct once an Instagram "
+                                                               "account is connected, else postiz)")
 
     sub.add_parser("context", help="write .context/pack.md (and AGENTS.md/CLAUDE.md if missing) for the AI")
     p = sub.add_parser("icon", help="draw the Reel Studio app icon")
@@ -144,6 +160,13 @@ def cmd_app(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_mcp(args: argparse.Namespace) -> int:
+    from .mcp import serve
+
+    serve(args.port)
+    return 0
+
+
 def cmd_log(args: argparse.Namespace) -> int:
     root = workspace.ensure()
     entry = make_entry(root, args.slug, args.views, platform=args.platform, likes=args.likes,
@@ -154,15 +177,20 @@ def cmd_log(args: argparse.Namespace) -> int:
 
 
 def _entry_line(e: schedule.ScheduleEntry) -> str:
-    manual = "  (manual)" if e.channel == "manual" else ""
+    manual = "  (manual)" if e.channel == "manual" else "  (direct)" if e.channel == "direct" else ""
     return f"{e.id}  {e.when}  {e.status:<8}  {e.slug}  {', '.join(e.platforms)}{manual}"
+
+
+def _via(root: Path, asked: str | None) -> str:
+    """How a post goes out: what was asked for, else direct once an Instagram account is connected, else Postiz."""
+    return asked or ("direct" if load_settings(root).direct.instagram.token else "postiz")
 
 
 def cmd_schedule(args: argparse.Namespace) -> int:
     root = workspace.ensure()
     if args.schedule_command == "add":
         entry = schedule.add(root, args.slug, args.platforms or [], args.when,
-                             channel="manual" if args.manual else "postiz", note=args.note)
+                             channel="manual" if args.manual else _via(root, getattr(args, "via", None)), note=args.note)
         print(_entry_line(entry))
         return 0
     entries = schedule.load_schedule(root)
@@ -180,12 +208,14 @@ def cmd_schedule(args: argparse.Namespace) -> int:
 def cmd_post(args: argparse.Namespace) -> int:
     root = workspace.ensure()
     when = args.when or schedule.minutes(dt.datetime.now())
-    entry = schedule.add(root, args.slug, args.platforms or [], when)
+    via = _via(root, args.via)
+    entry = schedule.add(root, args.slug, args.platforms or [], when, channel=via)
     try:
-        sent = schedule.send_to_postiz(root, entry, now=args.when is None)
+        send = schedule.send_direct if via == "direct" else schedule.send_to_postiz
+        sent = send(root, entry, now=args.when is None)
     except Exception as e:  # never leave a ghost "planned" entry behind
         sent = entry.model_copy(deep=True)
-        sent.status, sent.error = "failed", f"{e} (if Postiz already took it, check there before retrying)"
+        sent.status, sent.error = "failed", f"{e} (if it was already taken, check there before retrying)"
         schedule.add_event(sent, f"Failed: {e}")
     schedule.upsert(root, sent)
     if sent.status == "failed":
@@ -193,6 +223,18 @@ def cmd_post(args: argparse.Namespace) -> int:
         return 1
     verb = "Posted" if sent.status == "posted" else f"Queued for {sent.when}:"
     print(f"{verb} {sent.slug} on {', '.join(sent.platforms)} ({sent.id})")
+    return 0
+
+
+def cmd_remix_finish(args: argparse.Namespace) -> int:
+    from .remixfinish import finish
+
+    r = finish(Path(args.reel), Path(args.result), Path(args.out), smooth=not args.no_smooth)
+    if args.json:
+        print(r.json())
+    else:
+        print(f"{r.out}: {r.duration:.2f} s at {r.fps:g} fps, {r.frames} frames{', smoothed with RIFE' if r.smoothed else ''}")
+        print(f"beats synced: {len(r.anchors)}, largest drift {r.drift_before_ms} ms before, {r.drift_after_ms} ms after")
     return 0
 
 
@@ -213,6 +255,7 @@ def cmd_icon(args: argparse.Namespace) -> int:
 
 
 COMMANDS: dict[str, Callable[[argparse.Namespace], int]] = {"lint": cmd_lint, "render": cmd_render, "transcribe": cmd_transcribe,
-                                                        "silences": cmd_silences, "app": cmd_app,
+                                                        "silences": cmd_silences, "app": cmd_app, "mcp": cmd_mcp,
                                                         "log": cmd_log, "schedule": cmd_schedule, "post": cmd_post,
-                                                        "context": cmd_context, "icon": cmd_icon}
+                                                        "context": cmd_context, "icon": cmd_icon,
+                                                        "remix-finish": cmd_remix_finish}
